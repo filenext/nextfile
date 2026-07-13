@@ -72,9 +72,20 @@ func (s *OnlyOfficeService) BuildEditorConfig(cfg settings.OnlyOffice, docURL, c
 				"name": username,
 			},
 			"customization": map[string]interface{}{
-				"autosave": true,
+				"autosave":  true,
+				"forcesave": true,
+			},
+			"coEditing": map[string]interface{}{
+				"mode":   "fast",
+				"change": true,
 			},
 		},
+	}
+	payload.Document["permissions"] = map[string]interface{}{
+		"edit":     true,
+		"download": true,
+		"print":    true,
+		"review":   true,
 	}
 	if cfg.JWTSecret != "" {
 		token, err := signOnlyOfficeJWT(cfg.JWTSecret, payload)
@@ -107,6 +118,64 @@ func (s *OnlyOfficeService) VerifyCallbackJWT(cfg settings.OnlyOffice, token str
 		return []byte(cfg.JWTSecret), nil
 	})
 	return err
+}
+
+// ParseCallbackPayload 解析 Document Server 回调：明文 JSON 或 JWT 包装的 token 字段。
+func (s *OnlyOfficeService) ParseCallbackPayload(cfg settings.OnlyOffice, body []byte, authHeader string) (status int, fileURL string, err error) {
+	var raw struct {
+		Status int    `json:"status"`
+		URL    string `json:"url"`
+		Token  string `json:"token"`
+	}
+	_ = json.Unmarshal(body, &raw)
+	token := strings.TrimSpace(raw.Token)
+	if token == "" && strings.HasPrefix(strings.ToLower(authHeader), "bearer ") {
+		token = strings.TrimSpace(authHeader[7:])
+	}
+	if token != "" && cfg.JWTSecret != "" {
+		parsed, perr := jwt.Parse(token, func(t *jwt.Token) (interface{}, error) {
+			if t.Method != jwt.SigningMethodHS256 {
+				return nil, fmt.Errorf("unexpected signing method")
+			}
+			return []byte(cfg.JWTSecret), nil
+		})
+		if perr != nil || !parsed.Valid {
+			return 0, "", fmt.Errorf("invalid callback jwt")
+		}
+		claims, ok := parsed.Claims.(jwt.MapClaims)
+		if !ok {
+			return 0, "", fmt.Errorf("invalid callback claims")
+		}
+		// JWT 可能直接是 payload，或嵌套在 payload 字段中
+		if nested, ok := claims["payload"].(map[string]interface{}); ok {
+			claims = jwt.MapClaims(nested)
+		}
+		status = claimInt(claims["status"])
+		fileURL = claimString(claims["url"])
+		return status, fileURL, nil
+	}
+	return raw.Status, raw.URL, nil
+}
+
+func claimInt(v interface{}) int {
+	switch n := v.(type) {
+	case float64:
+		return int(n)
+	case int:
+		return n
+	case json.Number:
+		i, _ := n.Int64()
+		return int(i)
+	default:
+		return 0
+	}
+}
+
+func claimString(v interface{}) string {
+	if s, ok := v.(string); ok {
+		return s
+	}
+	return ""
 }
 
 func (s *OnlyOfficeService) SaveRevision(storageID uint, path, sourcePath string, size int64, userID uint, keep int) error {
@@ -155,6 +224,26 @@ func (s *OnlyOfficeService) ListRevisions(storageID uint, path string) ([]models
 	var rows []models.FileRevision
 	err := s.DB.Where("storage_id = ? AND path = ?", storageID, path).Order("version DESC").Find(&rows).Error
 	return rows, err
+}
+
+func (s *OnlyOfficeService) GetRevision(storageID uint, path string, version int) (*models.FileRevision, error) {
+	var row models.FileRevision
+	err := s.DB.Where("storage_id = ? AND path = ? AND version = ?", storageID, path, version).First(&row).Error
+	if err != nil {
+		return nil, err
+	}
+	return &row, nil
+}
+
+func (s *OnlyOfficeService) RevisionAbsPath(row *models.FileRevision) string {
+	if s.VersionsDir == "" {
+		s.VersionsDir = "./data/versions"
+	}
+	return filepath.Join(s.VersionsDir, row.BackupPath)
+}
+
+func (s *OnlyOfficeService) ReadRevisionBytes(row *models.FileRevision) ([]byte, error) {
+	return os.ReadFile(s.RevisionAbsPath(row))
 }
 
 func hashPath(p string) string {

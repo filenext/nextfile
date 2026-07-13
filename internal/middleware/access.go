@@ -12,7 +12,8 @@ import (
 
 func AccessControl(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
-		if strings.HasPrefix(c.Request.URL.Path, "/api/public/") {
+		if strings.HasPrefix(c.Request.URL.Path, "/api/public/") ||
+			strings.HasPrefix(c.Request.URL.Path, "/api/files/onlyoffice/callback") {
 			c.Next()
 			return
 		}

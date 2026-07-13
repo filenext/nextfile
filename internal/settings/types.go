@@ -104,10 +104,11 @@ type LDAP struct {
 }
 
 type OnlyOffice struct {
-	Enabled     bool   `json:"enabled"`
-	ServerURL   string `json:"server_url"`
-	JWTSecret   string `json:"jwt_secret"`
-	VersionKeep int    `json:"version_keep"`
+	Enabled         bool   `json:"enabled"`
+	ServerURL       string `json:"server_url"`
+	JWTSecret       string `json:"jwt_secret"`
+	VersionKeep     int    `json:"version_keep"`
+	CallbackBaseURL string `json:"callback_base_url"` // Document Server 访问本系统的根地址
 }
 
 type PublicOAuthProvider struct {

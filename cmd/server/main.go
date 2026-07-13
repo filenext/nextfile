@@ -208,6 +208,11 @@ func main() {
 		files.POST("/pack", fileH.PackDownload)
 		files.GET("/onlyoffice/config", ooH.EditorConfig)
 		files.GET("/onlyoffice/revisions", ooH.Revisions)
+		files.GET("/onlyoffice/revisions/download", ooH.DownloadRevision)
+		files.POST("/onlyoffice/revisions/restore", ooH.RestoreRevision)
+		files.GET("/onlyoffice/status", ooH.Status)
+		files.GET("/onlyoffice/presence", ooH.Presence)
+		files.POST("/onlyoffice/presence", ooH.Presence)
 	}
 	r.POST("/api/files/onlyoffice/callback", ooH.Callback)
 

@@ -30,7 +30,8 @@ func RequestID() gin.HandlerFunc {
 
 func SecurityHeaders() gin.HandlerFunc {
 	return func(c *gin.Context) {
-		c.Header("X-Frame-Options", "DENY")
+		// SAMEORIGIN：允许同源 iframe（PDF/文本预览）；禁止跨站嵌入
+		c.Header("X-Frame-Options", "SAMEORIGIN")
 		c.Header("X-Content-Type-Options", "nosniff")
 		c.Header("Referrer-Policy", "strict-origin-when-cross-origin")
 		c.Next()
