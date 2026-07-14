@@ -147,7 +147,7 @@ func (h *ShareHandler) Create(c *gin.Context) {
 	}
 	path := storage.NormalizeVirtual(req.Path)
 	user := middleware.CurrentUser(c)
-	if !h.Perm.Can(user, uint(sid), path, services.PermShare) {
+	if !middleware.CanPath(c, h.Perm, user, uint(sid), path, services.PermShare) {
 		response.BizFail(c, "无权分享该资源", 403)
 		return
 	}

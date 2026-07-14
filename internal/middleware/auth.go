@@ -8,6 +8,7 @@ import (
 	"github.com/filenext/nextfile/internal/models"
 	"github.com/filenext/nextfile/internal/response"
 	"github.com/filenext/nextfile/internal/security"
+	"github.com/filenext/nextfile/internal/services"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -15,6 +16,8 @@ import (
 
 const ContextUserKey = "current_user"
 const ContextClaimsKey = "claims"
+const ContextTokenConstraintsKey = "token_constraints"
+const ContextAuthViaPATKey = "auth_via_pat"
 
 func RequestID() gin.HandlerFunc {
 	return func(c *gin.Context) {
@@ -30,7 +33,6 @@ func RequestID() gin.HandlerFunc {
 
 func SecurityHeaders() gin.HandlerFunc {
 	return func(c *gin.Context) {
-		// SAMEORIGIN：允许同源 iframe（PDF/文本预览）；禁止跨站嵌入
 		c.Header("X-Frame-Options", "SAMEORIGIN")
 		c.Header("X-Content-Type-Options", "nosniff")
 		c.Header("Referrer-Policy", "strict-origin-when-cross-origin")
@@ -47,8 +49,8 @@ func CORS(cfg *config.Config) gin.HandlerFunc {
 			c.Header("Access-Control-Allow-Origin", origin)
 			c.Header("Access-Control-Allow-Credentials", "true")
 		}
-		c.Header("Access-Control-Allow-Headers", "Authorization, Content-Type, X-Request-ID")
-		c.Header("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
+		c.Header("Access-Control-Allow-Headers", "Authorization, Content-Type, X-Request-ID, X-API-Key")
+		c.Header("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
 		if c.Request.Method == http.MethodOptions {
 			c.AbortWithStatus(http.StatusNoContent)
 			return
@@ -58,6 +60,9 @@ func CORS(cfg *config.Config) gin.HandlerFunc {
 }
 
 func ExtractToken(c *gin.Context) string {
+	if key := strings.TrimSpace(c.GetHeader("X-API-Key")); key != "" {
+		return key
+	}
 	auth := c.GetHeader("Authorization")
 	if auth != "" {
 		if strings.HasPrefix(strings.ToLower(auth), "bearer ") {
@@ -69,11 +74,29 @@ func ExtractToken(c *gin.Context) string {
 }
 
 func Auth(cfg *config.Config, db *gorm.DB) gin.HandlerFunc {
+	pat := services.NewPATService(db, services.NewPermissionService(db))
+	return AuthWithPAT(cfg, db, pat)
+}
+
+func AuthWithPAT(cfg *config.Config, db *gorm.DB, pat *services.PATService) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		token := ExtractToken(c)
 		if token == "" {
 			response.Fail(c, http.StatusUnauthorized, "未登录", 401)
 			c.Abort()
+			return
+		}
+		if services.IsPAT(token) {
+			user, tc, err := pat.Authenticate(token)
+			if err != nil {
+				response.Fail(c, http.StatusUnauthorized, err.Error(), 401)
+				c.Abort()
+				return
+			}
+			c.Set(ContextUserKey, *user)
+			c.Set(ContextTokenConstraintsKey, tc)
+			c.Set(ContextAuthViaPATKey, true)
+			c.Next()
 			return
 		}
 		claims, err := security.ParseToken(cfg.SecretKey, cfg.JWTAlgorithm, token)
@@ -122,10 +145,28 @@ func RequireAdmin() gin.HandlerFunc {
 	}
 }
 
+// RequireSuperAdmin 管理后台删除类操作：仅超级管理员。
+func RequireSuperAdmin() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		u, ok := c.MustGet(ContextUserKey).(models.User)
+		if !ok || !u.IsSuperAdmin() {
+			response.Fail(c, http.StatusForbidden, "需要超级管理员权限", 403)
+			c.Abort()
+			return
+		}
+		c.Next()
+	}
+}
+
 func ClientIP(c *gin.Context) string {
-	xff := c.GetHeader("X-Forwarded-For")
-	if xff != "" {
-		return strings.TrimSpace(strings.Split(xff, ",")[0])
+	if xff := c.GetHeader("X-Forwarded-For"); xff != "" {
+		ip := strings.TrimSpace(strings.Split(xff, ",")[0])
+		if ip != "" {
+			return ip
+		}
+	}
+	if xri := strings.TrimSpace(c.GetHeader("X-Real-IP")); xri != "" {
+		return xri
 	}
 	return c.ClientIP()
 }
@@ -139,4 +180,22 @@ func RequestIDFromContext(c *gin.Context) string {
 
 func CurrentUser(c *gin.Context) models.User {
 	return c.MustGet(ContextUserKey).(models.User)
+}
+
+func TokenConstraints(c *gin.Context) (*services.TokenConstraints, bool) {
+	v, ok := c.Get(ContextTokenConstraintsKey)
+	if !ok || v == nil {
+		return nil, false
+	}
+	tc, ok := v.(*services.TokenConstraints)
+	return tc, ok && tc != nil
+}
+
+// CanPath 应用 JWT 全量权限或 PAT 收紧公式。
+func CanPath(c *gin.Context, perm *services.PermissionService, user models.User, storageID uint, path string, bit int) bool {
+	tc, ok := TokenConstraints(c)
+	if ok {
+		return perm.CanWithToken(user, storageID, path, bit, tc)
+	}
+	return perm.Can(user, storageID, path, bit)
 }

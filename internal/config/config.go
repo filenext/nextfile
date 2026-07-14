@@ -15,6 +15,8 @@ type Config struct {
 	JWTExpireDays        int
 	DefaultAdminUser     string
 	DefaultAdminPassword string
+	DefaultSuperAdminUser     string
+	DefaultSuperAdminPassword string
 	CORSOrigins          string
 	PublicBaseURL        string
 	LoginMaxAttempts     int
@@ -46,9 +48,11 @@ func Load() *Config {
 		SecretKey:            getEnv("SECRET_KEY", "change-me-in-production"),
 		JWTAlgorithm:         getEnv("JWT_ALGORITHM", "HS256"),
 		JWTExpireDays:        getEnvInt("JWT_EXPIRE_DAYS", 7),
-		DefaultAdminUser:     getEnv("DEFAULT_ADMIN_USERNAME", "admin"),
-		DefaultAdminPassword: getEnv("DEFAULT_ADMIN_PASSWORD", "admin2026"),
-		CORSOrigins:          getEnv("CORS_ORIGINS", "*"),
+		DefaultAdminUser:          getEnv("DEFAULT_ADMIN_USERNAME", "admin"),
+		DefaultAdminPassword:      getEnv("DEFAULT_ADMIN_PASSWORD", "admin2026"),
+		DefaultSuperAdminUser:     getEnv("DEFAULT_SUPERADMIN_USERNAME", "superadmin"),
+		DefaultSuperAdminPassword: getEnv("DEFAULT_SUPERADMIN_PASSWORD", "superadmin2026"),
+		CORSOrigins:               getEnv("CORS_ORIGINS", "*"),
 		PublicBaseURL:        strings.TrimRight(strings.TrimSpace(getEnv("PUBLIC_BASE_URL", "")), "/"),
 		LoginMaxAttempts:     getEnvInt("LOGIN_MAX_ATTEMPTS", 8),
 		LoginWindowSeconds:   getEnvInt("LOGIN_WINDOW_SECONDS", 300),

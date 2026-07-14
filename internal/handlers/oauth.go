@@ -83,6 +83,10 @@ func (h *OAuthHandler) Callback(c *gin.Context) {
 		c.Redirect(http.StatusFound, "/login?error=disabled")
 		return
 	}
+	if !user.CanWebLogin() {
+		c.Redirect(http.StatusFound, "/login?error=web_login_disabled")
+		return
+	}
 	ip := middleware.ClientIP(c)
 	h.Limiter.Clear(ip)
 	jwtToken, _, err := security.CreateToken(h.Cfg.SecretKey, h.Cfg.JWTAlgorithm, h.Cfg.JWTExpireDays, user.ID, user.Username, user.Role)

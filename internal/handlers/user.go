@@ -54,6 +54,7 @@ func userOut(db *gorm.DB, u models.User) gin.H {
 		"timezone":      u.Timezone,
 		"avatar_url":    u.AvatarURL,
 		"created_at":    u.CreatedAt,
+		"is_system":     u.IsSystemUser(),
 	}
 	if u.DepartmentID != nil {
 		var dept models.Department
@@ -62,6 +63,10 @@ func userOut(db *gorm.DB, u models.User) gin.H {
 		}
 	}
 	return out
+}
+
+func validAssignableRole(role string) bool {
+	return role == models.RoleUser || role == models.RoleAdmin
 }
 
 func (h *UserHandler) List(c *gin.Context) {
@@ -89,11 +94,15 @@ func (h *UserHandler) Create(c *gin.Context) {
 		response.BizFail(c, "参数错误", 422)
 		return
 	}
+	if models.IsSystemUsername(req.Username) {
+		response.BizFail(c, "系统用户名不可使用", 400)
+		return
+	}
 	role := req.Role
 	if role == "" {
-		role = "user"
+		role = models.RoleUser
 	}
-	if role != "admin" && role != "user" {
+	if !validAssignableRole(role) {
 		response.BizFail(c, "role 须为 admin 或 user", 400)
 		return
 	}
@@ -101,12 +110,12 @@ func (h *UserHandler) Create(c *gin.Context) {
 	if tz == "" {
 		tz = "UTC"
 	}
-	hash, err := security.HashPassword(req.Password)
+	hash, ntlm, err := security.HashPasswordPair(req.Password)
 	if err != nil {
 		response.BizFail(c, "密码处理失败", 500)
 		return
 	}
-	u := models.User{Username: req.Username, PasswordHash: hash, Role: role, RealName: req.RealName, DepartmentID: req.DepartmentID, Timezone: tz}
+	u := models.User{Username: req.Username, PasswordHash: hash, NTLMHash: ntlm, Role: role, RealName: req.RealName, DepartmentID: req.DepartmentID, Timezone: tz}
 	if req.DepartmentID != nil {
 		var dept models.Department
 		if err := h.DB.First(&dept, *req.DepartmentID).Error; err != nil {
@@ -138,12 +147,24 @@ func (h *UserHandler) Update(c *gin.Context) {
 		response.BizFail(c, "参数错误", 422)
 		return
 	}
+	if u.IsSystemUser() && req.Role != nil && *req.Role != u.Role {
+		response.BizFail(c, "系统用户不允许修改角色", 403)
+		return
+	}
+	if u.IsSystemUser() && req.Username != nil && *req.Username != u.Username {
+		response.BizFail(c, "系统用户不允许修改用户名", 403)
+		return
+	}
 	updates := map[string]interface{}{}
 	if req.Username != nil {
+		if models.IsSystemUsername(*req.Username) && *req.Username != u.Username {
+			response.BizFail(c, "系统用户名不可使用", 400)
+			return
+		}
 		updates["username"] = *req.Username
 	}
 	if req.Role != nil {
-		if *req.Role != "admin" && *req.Role != "user" {
+		if !validAssignableRole(*req.Role) {
 			response.BizFail(c, "role 须为 admin 或 user", 400)
 			return
 		}
@@ -166,12 +187,13 @@ func (h *UserHandler) Update(c *gin.Context) {
 		updates["timezone"] = *req.Timezone
 	}
 	if req.NewPassword != nil {
-		hash, err := security.HashPassword(*req.NewPassword)
+		hash, ntlm, err := security.HashPasswordPair(*req.NewPassword)
 		if err != nil {
 			response.BizFail(c, "密码处理失败", 500)
 			return
 		}
 		updates["password_hash"] = hash
+		updates["ntlm_hash"] = ntlm
 	}
 	if len(updates) > 0 {
 		h.DB.Model(&u).Updates(updates)
@@ -205,6 +227,10 @@ func (h *UserHandler) SetDisabled(c *gin.Context) {
 		response.BizFail(c, "用户不存在", 404)
 		return
 	}
+	if u.IsSystemUser() {
+		response.BizFail(c, "系统用户不允许禁用", 403)
+		return
+	}
 	h.DB.Model(&u).Update("disabled", disabled)
 	u.Disabled = disabled
 	me := middleware.CurrentUser(c)
@@ -228,6 +254,10 @@ func (h *UserHandler) Delete(c *gin.Context) {
 		response.BizFail(c, "用户不存在", 404)
 		return
 	}
+	if u.IsSystemUser() {
+		response.BizFail(c, "系统用户不允许删除", 403)
+		return
+	}
 	h.DB.Delete(&u)
 	services.LogAction(h.DB, c, "audit", "success", "user.delete", &me, u.Username)
 	response.OK(c, nil, "已删除")
@@ -245,8 +275,12 @@ func (h *UserHandler) ResetPassword(c *gin.Context) {
 		response.BizFail(c, "用户不存在", 404)
 		return
 	}
-	hash, _ := security.HashPassword(req.NewPassword)
-	h.DB.Model(&u).Update("password_hash", hash)
+	hash, ntlm, err := security.HashPasswordPair(req.NewPassword)
+	if err != nil {
+		response.BizFail(c, "密码处理失败", 500)
+		return
+	}
+	h.DB.Model(&u).Updates(map[string]interface{}{"password_hash": hash, "ntlm_hash": ntlm})
 	me := middleware.CurrentUser(c)
 	services.LogAction(h.DB, c, "audit", "success", "user.reset_password", &me, u.Username)
 	response.OK(c, nil, "密码已重置")

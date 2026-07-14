@@ -1,22 +1,28 @@
 package handlers
 
 import (
+	"os"
 	"strings"
 
+	"github.com/filenext/nextfile/internal/config"
 	"github.com/filenext/nextfile/internal/middleware"
 	"github.com/filenext/nextfile/internal/models"
 	"github.com/filenext/nextfile/internal/response"
 	"github.com/filenext/nextfile/internal/services"
 	"github.com/filenext/nextfile/internal/settings"
+	"github.com/filenext/nextfile/internal/storage"
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 )
 
 type AdminSettingsHandler struct {
 	DB      *gorm.DB
+	Cfg     *config.Config
+	Manager *storage.Manager
 	Mailer  *services.Mailer
 	LDAP    *services.LDAPAuth
 	Captcha *services.CaptchaStore
+	Gateway interface{ Reload() }
 }
 
 var settingsSections = map[string]func(*gorm.DB) any{
@@ -28,10 +34,15 @@ var settingsSections = map[string]func(*gorm.DB) any{
 	"email":       func(db *gorm.DB) any { return settings.LoadEmail(db) },
 	"ldap":        func(db *gorm.DB) any { return settings.LoadLDAP(db) },
 	"onlyoffice":  func(db *gorm.DB) any { return settings.LoadOnlyOffice(db) },
+	"gateway":     func(db *gorm.DB) any { return settings.LoadGateway(db) },
 }
 
 func (h *AdminSettingsHandler) Get(c *gin.Context) {
 	section := c.Param("section")
+	if section == "general" {
+		response.OK(c, h.enrichGeneral(settings.LoadGeneral(h.DB)), "")
+		return
+	}
 	loader, ok := settingsSections[section]
 	if !ok {
 		response.BizFail(c, "未知配置分区", 404)
@@ -58,8 +69,22 @@ func (h *AdminSettingsHandler) Put(c *gin.Context) {
 			response.BizFail(c, "分页条数需在 1–200", 422)
 			return
 		}
+		absRoot, err := normalizeLocalFilesRoot(body.LocalFilesRoot)
+		if err != nil {
+			if err == os.ErrInvalid {
+				response.BizFail(c, "请填写本地文件根目录", 422)
+				return
+			}
+			response.BizFail(c, "无法创建或访问目录: "+err.Error(), 422)
+			return
+		}
+		body.LocalFilesRoot = absRoot
 		if err := settings.SaveSection(h.DB, section, body, updatedBy); err != nil {
 			response.BizFail(c, "保存失败", 500)
+			return
+		}
+		if err := h.syncPrimaryLocalBasePath(absRoot); err != nil {
+			response.BizFail(c, "已保存配置，但同步默认本地存储失败: "+err.Error(), 500)
 			return
 		}
 	case "oauth":
@@ -136,6 +161,49 @@ func (h *AdminSettingsHandler) Put(c *gin.Context) {
 			response.BizFail(c, "保存失败", 500)
 			return
 		}
+	case "gateway":
+		var body settings.Gateway
+		if err := c.ShouldBindJSON(&body); err != nil {
+			response.BizFail(c, "参数错误", 422)
+			return
+		}
+		if body.WebDAV.Port <= 0 {
+			body.WebDAV.Port = 8082
+		}
+		if body.FTP.Port <= 0 {
+			body.FTP.Port = 2121
+		}
+		if body.FTP.PasvMinPort <= 0 {
+			body.FTP.PasvMinPort = 2122
+		}
+		if body.FTP.PasvMaxPort <= 0 {
+			body.FTP.PasvMaxPort = 2131
+		}
+		if body.FTP.PasvMaxPort < body.FTP.PasvMinPort {
+			body.FTP.PasvMaxPort = body.FTP.PasvMinPort
+		}
+		if body.SFTP.Port <= 0 {
+			body.SFTP.Port = 2222
+		}
+		if body.S3.Port <= 0 {
+			body.S3.Port = 9000
+		}
+		if body.SMB.Port <= 0 {
+			body.SMB.Port = 445
+		}
+		if strings.TrimSpace(body.SMB.ShareName) == "" {
+			body.SMB.ShareName = "nextfile"
+		}
+		if body.NFS.Port <= 0 {
+			body.NFS.Port = 2049
+		}
+		if err := settings.SaveSection(h.DB, section, body, updatedBy); err != nil {
+			response.BizFail(c, "保存失败", 500)
+			return
+		}
+		if h.Gateway != nil {
+			h.Gateway.Reload()
+		}
 	default:
 		response.BizFail(c, "未知配置分区", 404)
 		return
@@ -146,6 +214,10 @@ func (h *AdminSettingsHandler) Put(c *gin.Context) {
 		tag = "audit"
 	}
 	services.LogAction(h.DB, c, tag, "success", "settings."+section+".update", &u, section)
+	if section == "general" {
+		response.OK(c, h.enrichGeneral(settings.LoadGeneral(h.DB)), "已保存")
+		return
+	}
 	response.OK(c, settingsSections[section](h.DB), "已保存")
 }
 

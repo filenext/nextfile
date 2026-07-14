@@ -3,7 +3,8 @@ package settings
 import "strings"
 
 type General struct {
-	PageSize int `json:"page_size"`
+	PageSize       int    `json:"page_size"`
+	LocalFilesRoot string `json:"local_files_root"`
 }
 
 type OAuthProvider struct {
@@ -119,7 +120,7 @@ type PublicOAuthProvider struct {
 }
 
 func DefaultGeneral() General {
-	return General{PageSize: 20}
+	return General{PageSize: 20, LocalFilesRoot: ""}
 }
 
 func DefaultOAuth() OAuth {

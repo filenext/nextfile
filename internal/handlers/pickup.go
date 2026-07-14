@@ -86,7 +86,7 @@ func (h *ShareHandler) GetActivePickup(c *gin.Context) {
 		return
 	}
 	user := middleware.CurrentUser(c)
-	if !h.Perm.Can(user, uint(sid), path, services.PermShare) {
+	if !middleware.CanPath(c, h.Perm, user, uint(sid), path, services.PermShare) {
 		response.BizFail(c, "无权查看该资源", 403)
 		return
 	}
@@ -131,7 +131,7 @@ func (h *ShareHandler) CreatePickup(c *gin.Context) {
 	}
 	path := storage.NormalizeVirtual(req.Path)
 	user := middleware.CurrentUser(c)
-	if !h.Perm.Can(user, uint(sid), path, services.PermShare) {
+	if !middleware.CanPath(c, h.Perm, user, uint(sid), path, services.PermShare) {
 		response.BizFail(c, "无权分享该资源", 403)
 		return
 	}

@@ -3,19 +3,21 @@ package models
 import "time"
 
 type User struct {
-	ID           uint      `gorm:"primaryKey" json:"id"`
-	Username     string    `gorm:"size:64;uniqueIndex;not null" json:"username"`
-	Email        *string   `gorm:"size:128;uniqueIndex" json:"-"`
-	PasswordHash string    `gorm:"size:255;not null" json:"-"`
-	Role         string    `gorm:"size:32;not null;default:user" json:"role"`
-	Disabled     int       `gorm:"not null;default:0" json:"disabled"`
-	RealName     *string   `gorm:"size:64" json:"real_name"`
-	DepartmentID *uint     `gorm:"index" json:"department_id"`
-	Timezone     string    `gorm:"size:64;not null;default:UTC" json:"timezone"`
-	AvatarURL    *string   `gorm:"size:512" json:"avatar_url"`
-	TOTPSecret   *string   `gorm:"size:64" json:"-"`
-	TOTPEnabled  int       `gorm:"not null;default:0" json:"-"`
-	CreatedAt    time.Time `json:"created_at"`
+	ID              uint      `gorm:"primaryKey" json:"id"`
+	Username        string    `gorm:"size:64;uniqueIndex;not null" json:"username"`
+	Email           *string   `gorm:"size:128;uniqueIndex" json:"-"`
+	PasswordHash    string    `gorm:"size:255;not null" json:"-"`
+	NTLMHash        string    `gorm:"size:64" json:"-"` // MD4(UTF16LE pwd) hex，供 SMB NTLM 鉴权
+	Role            string    `gorm:"size:32;not null;default:user" json:"role"`
+	Disabled        int       `gorm:"not null;default:0" json:"disabled"`
+	WebLoginEnabled int       `gorm:"not null;default:1" json:"web_login_enabled"` // 0 = 禁止 Web 登录（如 guest）
+	RealName        *string   `gorm:"size:64" json:"real_name"`
+	DepartmentID    *uint     `gorm:"index" json:"department_id"`
+	Timezone        string    `gorm:"size:64;not null;default:UTC" json:"timezone"`
+	AvatarURL       *string   `gorm:"size:512" json:"avatar_url"`
+	TOTPSecret      *string   `gorm:"size:64" json:"-"`
+	TOTPEnabled     int       `gorm:"not null;default:0" json:"-"`
+	CreatedAt       time.Time `json:"created_at"`
 }
 
 type OAuthAccount struct {
@@ -43,7 +45,59 @@ func (FileRevision) TableName() string { return "file_revisions" }
 
 func (User) TableName() string { return "users" }
 
-func (u User) IsAdmin() bool { return u.Role == "admin" }
+const (
+	RoleUser       = "user"
+	RoleAdmin      = "admin"
+	RoleSuperAdmin = "superadmin"
+)
+
+// SystemUsernames 系统内置账号：不可删除、不可改角色。
+var SystemUsernames = map[string]struct{}{
+	"admin":      {},
+	"guest":      {},
+	"superadmin": {},
+}
+
+func IsSystemUsername(username string) bool {
+	_, ok := SystemUsernames[username]
+	return ok
+}
+
+func (u User) IsSuperAdmin() bool { return u.Role == RoleSuperAdmin }
+
+// IsAdmin 含超级管理员（可进入管理后台、绕过路径 ACL 等）。
+func (u User) IsAdmin() bool { return u.Role == RoleAdmin || u.Role == RoleSuperAdmin }
+
+func (u User) IsSystemUser() bool {
+	return IsSystemUsername(u.Username) || u.Role == RoleSuperAdmin
+}
+
+func (u User) CanWebLogin() bool { return u.WebLoginEnabled != 0 }
+
+// TokenScope 个人访问令牌的路径范围。
+type TokenScope struct {
+	StorageID uint   `json:"storage_id"`
+	Path      string `json:"path"`
+}
+
+// PersonalAccessToken 个人访问令牌（仅存 hash，明文只在创建时返回一次）。
+type PersonalAccessToken struct {
+	ID          uint       `gorm:"primaryKey" json:"id"`
+	UserID      uint       `gorm:"index;not null" json:"user_id"`
+	Name        string     `gorm:"size:128;not null" json:"name"`
+	TokenPrefix string     `gorm:"size:16;not null;index" json:"token_prefix"`
+	TokenHash   string     `gorm:"size:64;not null;uniqueIndex" json:"-"`
+	PermMask    int        `gorm:"not null;default:0" json:"perm_mask"`
+	ScopesJSON  string     `gorm:"type:text" json:"-"` // JSON []TokenScope
+	Enabled     int        `gorm:"not null;default:1" json:"enabled"`
+	ExpiresAt   *time.Time `json:"expires_at"`
+	LastUsedAt  *time.Time `json:"last_used_at"`
+	CreatedBy   *uint      `json:"created_by"` // 管理员代发时记录
+	CreatedAt   time.Time  `json:"created_at"`
+	UpdatedAt   time.Time  `json:"updated_at"`
+}
+
+func (PersonalAccessToken) TableName() string { return "personal_access_tokens" }
 
 type PasswordResetToken struct {
 	ID        uint       `gorm:"primaryKey"`
@@ -95,6 +149,7 @@ type Storage struct {
 	RootPath  string    `gorm:"size:512;not null;default:/" json:"root_path"`
 	Config    string    `gorm:"type:text" json:"-"`
 	Enabled   int       `gorm:"not null;default:1" json:"enabled"`
+	SortOrder int       `gorm:"not null;default:0" json:"sort_order"`
 	Remark    string    `gorm:"size:512" json:"remark"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`

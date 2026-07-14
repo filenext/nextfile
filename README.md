@@ -1,6 +1,6 @@
 # NextFile Backend
 
-Go 语言实现的 NextFile API 服务，基于 **Gin + GORM + SQLite**，提供认证、多存储源文件管理、跨存储同步、权限、分享、智能体与系统配置等能力。
+Go 语言实现的 NextFile API 服务，基于 **Gin + GORM**（开发 SQLite / 生产 PostgreSQL），提供认证、多存储源文件管理（本地 / S3 / FTP / SFTP / WebDAV，以及百度网盘、OneDrive、Google Drive 等）、**协议网关**、跨存储同步、权限、分享、智能体与系统配置等能力。
 
 GitHub：[filenext/nextfile](https://github.com/filenext/nextfile)
 
@@ -12,8 +12,9 @@ GitHub：[filenext/nextfile](https://github.com/filenext/nextfile)
 |------|------|
 | 语言 | Go 1.22+ |
 | Web 框架 | [Gin](https://github.com/gin-gonic/gin) |
-| ORM | [GORM](https://gorm.io) + SQLite |
-| 认证 | JWT（HS256） |
+| ORM | [GORM](https://gorm.io) + SQLite / PostgreSQL |
+| 认证 | JWT（HS256）、个人访问令牌（PAT） |
+| 对外协议 | REST API（主服务）· WebDAV · FTP · SFTP · S3 API · SMB2 · NFSv3 |
 | 其他 | OAuth2、LDAP、TOTP、SMTP、OpenAI 兼容 API |
 
 ---
@@ -79,8 +80,9 @@ server/
 │   ├── middleware/       # 认证、CORS、访问控制
 │   ├── models/           # GORM 模型
 │   ├── settings/         # 系统配置分区（JSON 存 SysConfig）
-│   ├── services/         # 业务逻辑（权限、同步、邮件、OAuth、AI…）
-│   ├── storage/          # 存储驱动实现
+│   ├── services/         # 业务逻辑（权限、同步、邮件、OAuth、AI、PAT…）
+│   ├── storage/          # 存储驱动实现（作为「存储源」接入）
+│   ├── gateway/          # 对外协议网关（WebDAV/FTP/SFTP/S3/SMB/NFS）
 │   ├── security/         # 密码、JWT、签名
 │   └── agent/            # 智能体 HTTP 客户端
 └── data/                 # 运行时数据（本地开发，已在 .gitignore）
@@ -89,6 +91,30 @@ server/
 ---
 
 ## API 概览
+
+### 响应格式
+
+所有 JSON API 统一信封：
+
+```json
+{ "success": 1, "msg": "ok", "data": { ... } }
+```
+
+失败时 **HTTP 状态码与业务 `code` 一致**（不再用 HTTP 200 返回错误）：
+
+| HTTP | code | 说明 |
+|------|------|------|
+| 400 | 400 | 请求无效 |
+| 401 | 401 | 未登录 / 令牌无效 |
+| 403 | 403 | 无权限 |
+| 404 | 404 | 资源不存在 |
+| 409 | 409 | 冲突 |
+| 422 | 422 | 参数校验失败 |
+| 500+ | 同码 | 服务端错误 |
+
+```json
+{ "success": 0, "msg": "错误说明", "code": 403, "data": null }
+```
 
 ### 公开接口
 
@@ -166,6 +192,8 @@ POST /api/admin/storage-syncs/:id/run
 
 ## 存储驱动
 
+把外部存储**挂进** NextFile（作为存储源）：
+
 | 驱动 | 配置方式 |
 |------|----------|
 | `local` | `base_path` 本地目录 |
@@ -180,6 +208,52 @@ POST /api/admin/storage-syncs/:id/run
 | `baidu_pan` | 云盘 OAuth 授权 + 根目录路径 |
 
 云盘驱动需在 **系统配置 → 云盘对接**（`cloud_storage` 分区）填写各平台 Client ID / Secret，再在存储源页面完成 OAuth 授权。
+
+---
+
+## 对外协议（REST + 协议网关）
+
+把 NextFile 里的文件**对外提供访问**（与「作为存储源」方向相反）：
+
+- **REST API**：主 HTTP 服务（默认 `:8080`）上的 `/api/files` 等接口，JWT 或个人访问令牌（PAT），始终可用。
+- **协议网关**：在管理端 **系统配置 → 对外服务** 按需开启；保存后即时重载监听。实现位于 `internal/gateway/`。
+
+| 协议 | 典型端口 | 鉴权与 ACL | 说明 |
+|------|----------|------------|------|
+| REST API | 8080 | JWT / PAT（`Authorization: Bearer` 或 `X-API-Key`）+ PathACL | 官方 Web / 脚本 / 自动化首选 |
+| WebDAV | 8082 | 密码 / PAT（Basic、Bearer、`X-API-Key`）+ PathACL | 映射网络驱动器、常见 WebDAV 客户端 |
+| FTP | 2121 + PASV 2122–2131 | 密码 / PAT + PathACL | 主动 PORT / 被动 PASV·EPSV |
+| SFTP | 2222 | 密码 / PAT + PathACL | WinSCP、rclone 等 |
+| S3 API | 9000 | PAT / 软 SigV4（`X-Nextfile-Secret`）+ PathACL | ListObjects 分页、流式 PUT |
+| SMB2 | 445 | Guest 共享导出（无细粒度 PathACL） | 列目录 / 上传下载 / 删除重命名 |
+| NFSv3 | 2049 | NullAuth 导出（无细粒度 PathACL） | 局域网挂载 |
+
+要点：
+
+- REST / WebDAV / FTP / SFTP / S3 共用 PathACL 与个人访问令牌（含 scope）
+- SMB / NFS 适合局域网基础挂载；细粒度权限以 REST / WebDAV / SFTP / S3 为准
+- 大文件读写走流式 / 临时文件，避免整包进内存
+- 网关测试：`go test ./internal/gateway/...`
+
+示例：
+
+```bash
+# REST 列目录（PAT）
+curl -H "X-API-Key: nf_..." 'http://127.0.0.1:8080/api/files?storage_id=1&path=/'
+
+# WebDAV（密码或 PAT）
+curl -u admin:PASSWORD http://127.0.0.1:8082/
+
+# S3 ListObjects（PAT）
+curl -H "X-API-Key: nf_..." 'http://127.0.0.1:9000/nextfile/?max-keys=100'
+
+# NFS（客户端路径为 /；Linux 需先安装 nfs-common / nfs-utils）
+# Debian/Ubuntu: sudo apt install nfs-common
+sudo mkdir -p /mnt/nextfile
+sudo mount -t nfs -o port=2049,mountport=2049,nfsvers=3,tcp,nolock 127.0.0.1:/ /mnt/nextfile
+```
+
+更完整的端口与部署说明见 [deploy/README.md](../deploy/README.md)。
 
 ---
 
@@ -200,7 +274,7 @@ POST /api/admin/storage-syncs/:id/run
 
 ## 系统配置
 
-配置以 JSON 形式存储在 `sys_configs` 表（`category = settings`），共 8 个分区：
+配置以 JSON 形式存储在 `sys_configs` 表（`category = settings`）：
 
 | 分区 | 内容 |
 |------|------|
@@ -212,6 +286,7 @@ POST /api/admin/storage-syncs/:id/run
 | `email` | SMTP 与邮件模板 |
 | `ldap` | LDAP 连接参数 |
 | `onlyoffice` | Document Server URL、JWT、版本保留数 |
+| `gateway` | 协议网关开关、监听地址/端口、SMB 共享名等 |
 
 首次读取若数据库无记录，返回代码内默认值；保存后持久化。
 
@@ -244,6 +319,7 @@ go build ./...
 # 运行测试
 go test ./internal/storage/...
 go test ./internal/services/...
+go test ./internal/gateway/...
 ```
 
 生产部署建议：

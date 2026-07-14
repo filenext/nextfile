@@ -34,6 +34,7 @@ var officeExts = map[string]string{
 	".doc": "word", ".docx": "word", ".odt": "word", ".rtf": "word", ".txt": "word",
 	".xls": "cell", ".xlsx": "cell", ".ods": "cell", ".csv": "cell",
 	".ppt": "slide", ".pptx": "slide", ".odp": "slide",
+	".pdf": "pdf",
 }
 
 func (s *OnlyOfficeService) IsEditable(name string) bool {

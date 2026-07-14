@@ -54,7 +54,7 @@ func (h *FileHandler) loadStorage(c *gin.Context, storageID string) (*models.Sto
 	if !user.IsAdmin() && !item.IsEnabled() {
 		return nil, nil, storage.ErrNotFound
 	}
-	if !h.Perm.Can(user, uint(id), "/", services.PermList) {
+	if !middleware.CanPath(c, h.Perm, user, uint(id), "/", services.PermList) {
 		return nil, nil, storage.ErrNotFound
 	}
 	driver, err := h.Manager.DriverFor(item)
@@ -95,7 +95,7 @@ func (h *FileHandler) List(c *gin.Context) {
 	}
 	user := middleware.CurrentUser(c)
 	sid, _ := strconv.ParseUint(storageID, 10, 64)
-	if !h.Perm.Can(user, uint(sid), dirPath, services.PermList) {
+	if !middleware.CanPath(c, h.Perm, user, uint(sid), dirPath, services.PermList) {
 		response.BizFail(c, "无权列出目录", 403)
 		return
 	}
@@ -105,7 +105,8 @@ func (h *FileHandler) List(c *gin.Context) {
 		return
 	}
 	out := make([]gin.H, 0, len(items))
-	visible := h.Perm.FilterVisibleItems(user, uint(sid), dirPath, items)
+	tc, _ := middleware.TokenConstraints(c)
+	visible := h.Perm.FilterVisibleItemsWithToken(user, uint(sid), dirPath, items, tc)
 	for _, item := range visible {
 		out = append(out, storage.FileItemOut(item))
 	}
@@ -154,7 +155,7 @@ func (h *FileHandler) Upload(c *gin.Context) {
 	} else {
 		targetPath = storage.JoinVirtual(dirPath, file.Filename)
 	}
-	if !h.Perm.Can(user, uint(sid), targetPath, services.PermCreate) {
+	if !middleware.CanPath(c, h.Perm, user, uint(sid), targetPath, services.PermCreate) {
 		response.BizFail(c, "无权上传", 403)
 		return
 	}
@@ -183,7 +184,7 @@ func (h *FileHandler) Download(c *gin.Context) {
 	}
 	user := middleware.CurrentUser(c)
 	sid, _ := strconv.ParseUint(storageID, 10, 64)
-	if !h.Perm.Can(user, uint(sid), filePath, services.PermRead) {
+	if !middleware.CanPath(c, h.Perm, user, uint(sid), filePath, services.PermRead) {
 		response.BizFail(c, "无权下载", 403)
 		return
 	}
@@ -234,7 +235,7 @@ func (h *FileHandler) Delete(c *gin.Context) {
 	sid, _ := strconv.ParseUint(req.StorageID, 10, 64)
 	for _, p := range req.Paths {
 		p = storage.NormalizeVirtual(p)
-		if !h.Perm.Can(user, uint(sid), p, services.PermDelete) {
+		if !middleware.CanPath(c, h.Perm, user, uint(sid), p, services.PermDelete) {
 			response.BizFail(c, "无权删除部分文件", 403)
 			return
 		}
@@ -265,7 +266,7 @@ func (h *FileHandler) Mkdir(c *gin.Context) {
 	dirPath := storage.NormalizeVirtual(req.Path)
 	user := middleware.CurrentUser(c)
 	sid, _ := strconv.ParseUint(req.StorageID, 10, 64)
-	if !h.Perm.Can(user, uint(sid), dirPath, services.PermMkdir) {
+	if !middleware.CanPath(c, h.Perm, user, uint(sid), dirPath, services.PermMkdir) {
 		response.BizFail(c, "无权创建目录", 403)
 		return
 	}
@@ -292,13 +293,13 @@ func (h *FileHandler) Rename(c *gin.Context) {
 	newPath := storage.NormalizeVirtual(req.NewPath)
 	user := middleware.CurrentUser(c)
 	sid, _ := strconv.ParseUint(req.StorageID, 10, 64)
-	if !h.Perm.Can(user, uint(sid), oldPath, services.PermRename) {
+	if !middleware.CanPath(c, h.Perm, user, uint(sid), oldPath, services.PermRename) {
 		response.BizFail(c, "无权重命名", 403)
 		return
 	}
 	oldParent := storage.ParentVirtual(oldPath)
 	newParent := storage.ParentVirtual(newPath)
-	if newParent != oldParent && !h.Perm.Can(user, uint(sid), newParent, services.PermCreate) {
+	if newParent != oldParent && !middleware.CanPath(c, h.Perm, user, uint(sid), newParent, services.PermCreate) {
 		response.BizFail(c, "无权重命名到目标位置", 403)
 		return
 	}
@@ -334,13 +335,13 @@ func (h *FileHandler) Copy(c *gin.Context) {
 	user := middleware.CurrentUser(c)
 	sid, _ := strconv.ParseUint(req.StorageID, 10, 64)
 	destDir := storage.NormalizeVirtual(req.DestDir)
-	if !h.Perm.Can(user, uint(sid), destDir, services.PermCreate) {
+	if !middleware.CanPath(c, h.Perm, user, uint(sid), destDir, services.PermCreate) {
 		response.BizFail(c, "无权复制到目标目录", 403)
 		return
 	}
 	for _, p := range req.SrcPaths {
 		p = storage.NormalizeVirtual(p)
-		if !h.Perm.Can(user, uint(sid), p, services.PermRead) {
+		if !middleware.CanPath(c, h.Perm, user, uint(sid), p, services.PermRead) {
 			response.BizFail(c, "无权复制部分文件", 403)
 			return
 		}
@@ -372,13 +373,13 @@ func (h *FileHandler) Move(c *gin.Context) {
 	user := middleware.CurrentUser(c)
 	sid, _ := strconv.ParseUint(req.StorageID, 10, 64)
 	destDir := storage.NormalizeVirtual(req.DestDir)
-	if !h.Perm.Can(user, uint(sid), destDir, services.PermCreate) {
+	if !middleware.CanPath(c, h.Perm, user, uint(sid), destDir, services.PermCreate) {
 		response.BizFail(c, "无权移动到目标目录", 403)
 		return
 	}
 	for _, p := range req.SrcPaths {
 		p = storage.NormalizeVirtual(p)
-		if !h.Perm.Can(user, uint(sid), p, services.PermRename) {
+		if !middleware.CanPath(c, h.Perm, user, uint(sid), p, services.PermRename) {
 			response.BizFail(c, "无权移动部分文件", 403)
 			return
 		}
@@ -408,7 +409,7 @@ func (h *FileHandler) Info(c *gin.Context) {
 	}
 	user := middleware.CurrentUser(c)
 	sid, _ := strconv.ParseUint(storageID, 10, 64)
-	if !h.Perm.Can(user, uint(sid), filePath, services.PermRead) {
+	if !middleware.CanPath(c, h.Perm, user, uint(sid), filePath, services.PermRead) {
 		response.BizFail(c, "无权查看", 403)
 		return
 	}

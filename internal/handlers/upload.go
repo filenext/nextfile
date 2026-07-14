@@ -73,7 +73,7 @@ func (h *FileHandler) UploadInit(c *gin.Context) {
 	}
 	user := middleware.CurrentUser(c)
 	sid, _ := strconv.ParseUint(req.StorageID, 10, 64)
-	if !h.Perm.Can(user, uint(sid), targetPath, services.PermCreate) {
+	if !middleware.CanPath(c, h.Perm, user, uint(sid), targetPath, services.PermCreate) {
 		response.BizFail(c, "无权上传", 403)
 		return
 	}
@@ -203,7 +203,7 @@ func (h *FileHandler) UploadComplete(c *gin.Context) {
 		h.mapErr(c, err)
 		return
 	}
-	if !h.Perm.Can(user, sess.StorageID, sess.TargetPath, services.PermCreate) {
+	if !middleware.CanPath(c, h.Perm, user, sess.StorageID, sess.TargetPath, services.PermCreate) {
 		response.BizFail(c, "无权上传", 403)
 		return
 	}

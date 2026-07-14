@@ -11,6 +11,7 @@ import (
 	"github.com/filenext/nextfile/internal/bootstrap"
 	"github.com/filenext/nextfile/internal/config"
 	"github.com/filenext/nextfile/internal/database"
+	"github.com/filenext/nextfile/internal/gateway"
 	"github.com/filenext/nextfile/internal/handlers"
 	"github.com/filenext/nextfile/internal/middleware"
 	"github.com/filenext/nextfile/internal/services"
@@ -57,15 +58,23 @@ func main() {
 	}
 	oauthSvc.Provision = provisionSvc
 
+	permSvc := services.NewPermissionService(db)
+	patSvc := services.NewPATService(db, permSvc)
+	gatewayFS := gateway.NewFS(db, storageMgr, permSvc, patSvc)
+	gatewaySrv := gateway.NewServer(gatewayFS)
+	gatewaySrv.Reload()
+
 	authH := &handlers.AuthHandler{DB: db, Cfg: cfg, Limiter: limiter, Captcha: captcha, CaptchaLimiter: captchaLimiter, LDAP: ldapAuth, Mailer: mailer, Provision: provisionSvc}
 	oauthH := &handlers.OAuthHandler{DB: db, Cfg: cfg, OAuth: oauthSvc, Limiter: limiter}
-	settingsH := &handlers.AdminSettingsHandler{DB: db, Mailer: mailer, LDAP: ldapAuth, Captcha: captcha}
+	settingsH := &handlers.AdminSettingsHandler{
+		DB: db, Cfg: cfg, Manager: storageMgr, Mailer: mailer, LDAP: ldapAuth, Captcha: captcha, Gateway: gatewaySrv,
+	}
+	tokenH := &handlers.TokenHandler{DB: db, PAT: patSvc}
 	userH := &handlers.UserHandler{DB: db, Provision: provisionSvc}
 	cfgH := &handlers.SysConfigHandler{DB: db}
 	logH := &handlers.SysLogHandler{DB: db}
 	overviewH := &handlers.AdminOverviewHandler{DB: db, Cfg: cfg}
 	siteH := &handlers.SiteHandler{DB: db}
-	permSvc := services.NewPermissionService(db)
 	vectorIndexer := vector.NewDocumentIndexer(db, cfg)
 	docSvc := &services.AgentDocumentService{DB: db, Manager: storageMgr, Indexer: vectorIndexer}
 	aiDirSvc := &services.AIDirectoryService{DB: db, Perm: permSvc, Docs: docSvc}
@@ -126,6 +135,15 @@ func main() {
 		auth.POST("/totp/disable", middleware.Auth(cfg, db), settingsH.TOTPDisable)
 	}
 
+	meTokens := r.Group("/api/me/tokens", middleware.Auth(cfg, db))
+	{
+		meTokens.GET("", tokenH.List)
+		meTokens.GET("/permission-ceiling", tokenH.PermissionCeiling)
+		meTokens.POST("", tokenH.Create)
+		meTokens.PATCH("/:id", tokenH.Patch)
+		meTokens.DELETE("/:id", tokenH.Delete)
+	}
+
 	adminSettings := r.Group("/api/admin/settings", middleware.Auth(cfg, db), middleware.RequireAdmin())
 	{
 		adminSettings.GET("/:section", settingsH.Get)
@@ -145,11 +163,14 @@ func main() {
 		users.POST("", userH.Create)
 		users.PUT("/:uid", userH.Update)
 		users.POST("/:uid/disabled", userH.SetDisabled)
-		users.DELETE("/:uid", userH.Delete)
+		users.DELETE("/:uid", middleware.RequireSuperAdmin(), userH.Delete)
 		users.POST("/:uid/reset-password", userH.ResetPassword)
 		users.POST("/:uid/avatar", avatarH.UploadUserAvatarAdmin)
 		users.PUT("/:uid/avatar", avatarH.SetUserAvatarPresetAdmin)
 		users.DELETE("/:uid/avatar", avatarH.DeleteUserAvatarAdmin)
+		users.GET("/:uid/tokens", tokenH.AdminListForUser)
+		users.POST("/:uid/tokens", tokenH.AdminCreateForUser)
+		users.DELETE("/:uid/tokens/:id", tokenH.AdminDeleteForUser)
 	}
 
 	sysCfg := r.Group("/api/sys-configs")
@@ -158,7 +179,7 @@ func main() {
 		sysCfg.GET("/value", middleware.Auth(cfg, db), cfgH.GetPublicValue)
 		sysCfg.POST("", middleware.Auth(cfg, db), middleware.RequireAdmin(), cfgH.Create)
 		sysCfg.PUT("/:cid", middleware.Auth(cfg, db), middleware.RequireAdmin(), cfgH.Update)
-		sysCfg.DELETE("/:cid", middleware.Auth(cfg, db), middleware.RequireAdmin(), cfgH.Delete)
+		sysCfg.DELETE("/:cid", middleware.Auth(cfg, db), middleware.RequireSuperAdmin(), cfgH.Delete)
 	}
 
 	sysLogs := r.Group("/api/sys-logs", middleware.Auth(cfg, db), middleware.RequireAdmin())
@@ -183,7 +204,7 @@ func main() {
 		storages.POST("/test", middleware.RequireAdmin(), storageH.TestConfig)
 		storages.POST("", middleware.RequireAdmin(), storageH.Create)
 		storages.PUT("/:id", middleware.RequireAdmin(), storageH.Update)
-		storages.DELETE("/:id", middleware.RequireAdmin(), storageH.Delete)
+		storages.DELETE("/:id", middleware.RequireSuperAdmin(), storageH.Delete)
 		storages.POST("/:id/test", middleware.RequireAdmin(), storageH.Test)
 		storages.GET("/cloud-oauth/callback-url", middleware.RequireAdmin(), storageCloudH.CallbackURLPreview)
 		storages.GET("/:id/cloud-oauth/url", middleware.RequireAdmin(), storageCloudH.AuthURL)
@@ -196,7 +217,7 @@ func main() {
 		storageSyncs.GET("", storageSyncH.List)
 		storageSyncs.POST("", storageSyncH.Create)
 		storageSyncs.PUT("/:id", storageSyncH.Update)
-		storageSyncs.DELETE("/:id", storageSyncH.Delete)
+		storageSyncs.DELETE("/:id", middleware.RequireSuperAdmin(), storageSyncH.Delete)
 		storageSyncs.POST("/:id/run", storageSyncH.Run)
 	}
 
@@ -250,10 +271,10 @@ func main() {
 		perms.GET("/presets", permH.Presets)
 		perms.GET("/mounts", middleware.RequireAdmin(), permH.ListMounts)
 		perms.PUT("/mounts", middleware.RequireAdmin(), permH.PutMount)
-		perms.DELETE("/mounts/:id", middleware.RequireAdmin(), permH.DeleteMount)
+		perms.DELETE("/mounts/:id", middleware.RequireSuperAdmin(), permH.DeleteMount)
 		perms.GET("/acl", middleware.RequireAdmin(), permH.ListACL)
 		perms.PUT("/acl", middleware.RequireAdmin(), permH.PutACL)
-		perms.DELETE("/acl/:id", middleware.RequireAdmin(), permH.DeleteACL)
+		perms.DELETE("/acl/:id", middleware.RequireSuperAdmin(), permH.DeleteACL)
 	}
 
 	plugins := r.Group("/api/plugins", middleware.Auth(cfg, db))
@@ -261,7 +282,7 @@ func main() {
 		plugins.GET("", pluginH.List)
 		plugins.POST("", middleware.RequireAdmin(), pluginH.Create)
 		plugins.PUT("/:id", middleware.RequireAdmin(), pluginH.Update)
-		plugins.DELETE("/:id", middleware.RequireAdmin(), pluginH.Delete)
+		plugins.DELETE("/:id", middleware.RequireSuperAdmin(), pluginH.Delete)
 		plugins.GET("/:id/health", pluginH.Health)
 	}
 
@@ -271,7 +292,7 @@ func main() {
 		agents.GET("/:id", agentH.Get)
 		agents.POST("", middleware.RequireAdmin(), agentH.Create)
 		agents.PUT("/:id", middleware.RequireAdmin(), agentH.Update)
-		agents.DELETE("/:id", middleware.RequireAdmin(), agentH.Delete)
+		agents.DELETE("/:id", middleware.RequireSuperAdmin(), agentH.Delete)
 		agents.POST("/:id/test", middleware.RequireAdmin(), agentH.Test)
 		agents.POST("/:id/chat", agentH.Chat)
 		agents.POST("/:id/files", agentH.UploadFile)
@@ -287,7 +308,7 @@ func main() {
 		aiDirs.GET("", middleware.RequireAdmin(), aiDirH.List)
 		aiDirs.PUT("", middleware.RequireAdmin(), aiDirH.Put)
 		aiDirs.POST("/reindex", middleware.RequireAdmin(), aiDirH.Reindex)
-		aiDirs.DELETE("/:id", middleware.RequireAdmin(), aiDirH.Delete)
+		aiDirs.DELETE("/:id", middleware.RequireSuperAdmin(), aiDirH.Delete)
 	}
 
 	r.GET("/api/avatars/presets", middleware.Auth(cfg, db), avatarH.ListPresets)
@@ -297,7 +318,7 @@ func main() {
 		departments.GET("", deptH.List)
 		departments.POST("", middleware.RequireAdmin(), deptH.Create)
 		departments.PUT("/:id", middleware.RequireAdmin(), deptH.Update)
-		departments.DELETE("/:id", middleware.RequireAdmin(), deptH.Delete)
+		departments.DELETE("/:id", middleware.RequireSuperAdmin(), deptH.Delete)
 	}
 
 	rootFS := web.RootFS()

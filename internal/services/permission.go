@@ -245,12 +245,13 @@ func (p *PermissionService) Can(user models.User, storageID uint, path string, p
 
 // FilterVisibleItems returns storage items the user may list under dirPath.
 func (p *PermissionService) FilterVisibleItems(user models.User, storageID uint, dirPath string, items []storage.FileItem) []storage.FileItem {
-	if user.IsAdmin() {
-		return items
-	}
+	return p.FilterVisibleItemsWithToken(user, storageID, dirPath, items, nil)
+}
+
+func (p *PermissionService) FilterVisibleItemsWithToken(user models.User, storageID uint, dirPath string, items []storage.FileItem, tc *TokenConstraints) []storage.FileItem {
 	out := make([]storage.FileItem, 0, len(items))
 	for _, item := range items {
-		if p.Can(user, storageID, item.Path, PermList) {
+		if p.CanWithToken(user, storageID, item.Path, PermList, tc) {
 			out = append(out, item)
 		}
 	}

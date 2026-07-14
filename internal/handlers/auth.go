@@ -90,7 +90,7 @@ func (h *AuthHandler) Config(c *gin.Context) {
 }
 
 func (h *AuthHandler) GetCaptcha(c *gin.Context) {
-	if h.CaptchaLimiter != nil && !h.CaptchaLimiter.Allow(c.ClientIP()) {
+	if h.CaptchaLimiter != nil && !h.CaptchaLimiter.Allow(middleware.ClientIP(c)) {
 		response.BizFail(c, "请求过于频繁，请稍后再试", 429)
 		return
 	}
@@ -131,7 +131,7 @@ func (h *AuthHandler) Register(c *gin.Context) {
 		response.BizFail(c, "邮箱已被注册", 409)
 		return
 	}
-	hash, err := security.HashPassword(req.Password)
+	hash, ntlm, err := security.HashPasswordPair(req.Password)
 	if err != nil {
 		response.BizFail(c, "密码处理失败", 500)
 		return
@@ -140,6 +140,7 @@ func (h *AuthHandler) Register(c *gin.Context) {
 		Username:     username,
 		Email:        &email,
 		PasswordHash: hash,
+		NTLMHash:     ntlm,
 		Role:         "user",
 		Timezone:     "UTC",
 	}
@@ -232,13 +233,13 @@ func (h *AuthHandler) ResetPassword(c *gin.Context) {
 		response.BizFail(c, "账号已禁用", 400)
 		return
 	}
-	hash, err := security.HashPassword(req.NewPassword)
+	hash, ntlm, err := security.HashPasswordPair(req.NewPassword)
 	if err != nil {
 		response.BizFail(c, "密码处理失败", 500)
 		return
 	}
 	now := time.Now()
-	h.DB.Model(&user).Update("password_hash", hash)
+	h.DB.Model(&user).Updates(map[string]interface{}{"password_hash": hash, "ntlm_hash": ntlm})
 	h.DB.Model(&row).Update("used_at", now)
 	services.LogAction(h.DB, c, "audit", "success", "auth.reset_password", &user, "")
 	response.OK(c, nil, "密码已重置，请登录")
@@ -254,7 +255,9 @@ func newResetToken() (string, error) {
 
 func userPayload(db *gorm.DB, u models.User) gin.H {
 	out := gin.H{
-		"user_id": u.ID, "username": u.Username, "is_admin": u.IsAdmin(),
+		"user_id": u.ID, "username": u.Username,
+		"is_admin": u.IsAdmin(), "is_superadmin": u.IsSuperAdmin(),
+		"role": u.Role, "is_system": u.IsSystemUser(),
 		"real_name": u.RealName, "department_id": u.DepartmentID,
 		"timezone": u.Timezone, "avatar_url": u.AvatarURL,
 		"totp_enabled": u.TOTPEnabled != 0,
@@ -295,6 +298,10 @@ func (h *AuthHandler) Login(c *gin.Context) {
 		h.onLoginFail(c, req.Username, ip, "账号已禁用")
 		return
 	}
+	if !user.CanWebLogin() {
+		h.onLoginFail(c, req.Username, ip, "该账号禁止 Web 登录")
+		return
+	}
 	if h.needTOTP(*user, sec) {
 		temp, err := services.CreateTempToken(h.Cfg.SecretKey, h.Cfg.JWTAlgorithm, user.ID, user.Username, user.Role, 5)
 		if err != nil {
@@ -325,6 +332,10 @@ func (h *AuthHandler) loginTOTP(c *gin.Context) {
 	}
 	if user.TOTPSecret == nil || !services.VerifyTOTP(*user.TOTPSecret, req.Code) {
 		response.BizFail(c, "验证码错误", 400)
+		return
+	}
+	if !user.CanWebLogin() {
+		response.BizFail(c, "该账号禁止 Web 登录", 403)
 		return
 	}
 	ip := middleware.ClientIP(c)
@@ -361,14 +372,14 @@ func (h *AuthHandler) findOrCreateLDAPUser(lu *services.LDAPUser) (*models.User,
 	if err := h.DB.Where("username = ?", lu.Username).First(&user).Error; err == nil {
 		return &user, nil
 	}
-	hash, _ := security.HashPassword(hex.EncodeToString(mustRand(16)))
+	hash, ntlm, _ := security.HashPasswordPair(hex.EncodeToString(mustRand(16)))
 	var email *string
 	if lu.Email != "" {
 		e := strings.ToLower(lu.Email)
 		email = &e
 	}
 	user = models.User{
-		Username: lu.Username, Email: email, PasswordHash: hash, Role: "user", Timezone: "UTC",
+		Username: lu.Username, Email: email, PasswordHash: hash, NTLMHash: ntlm, Role: "user", Timezone: "UTC",
 	}
 	if err := h.DB.Create(&user).Error; err != nil {
 		return nil, err
@@ -459,12 +470,12 @@ func (h *AuthHandler) ChangePassword(c *gin.Context) {
 		response.BizFail(c, "原密码错误", 400)
 		return
 	}
-	hash, err := security.HashPassword(req.NewPassword)
+	hash, ntlm, err := security.HashPasswordPair(req.NewPassword)
 	if err != nil {
 		response.BizFail(c, "密码处理失败", 500)
 		return
 	}
-	h.DB.Model(&u).Update("password_hash", hash)
+	h.DB.Model(&u).Updates(map[string]interface{}{"password_hash": hash, "ntlm_hash": ntlm})
 	h.revokeCurrentToken(c)
 	services.LogAction(h.DB, c, "audit", "success", "auth.change_password", &u, "")
 	response.OK(c, nil, "密码修改成功，请重新登录")

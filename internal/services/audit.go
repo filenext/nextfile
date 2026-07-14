@@ -1,7 +1,8 @@
 package services
 
 import (
-	"github.com/filenext/nextfile/internal/middleware"
+	"strings"
+
 	"github.com/filenext/nextfile/internal/models"
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
@@ -21,16 +22,44 @@ func LogAction(db *gorm.DB, c *gin.Context, tag, result, action string, user *mo
 		username = user.Username
 	}
 	entry := models.SysLog{
-		IP:        middleware.ClientIP(c),
+		IP:        auditClientIP(c),
 		UserID:    uid,
 		Username:  username,
 		Tag:       tag,
 		Result:    result,
 		Action:    action,
-		RequestID: middleware.RequestIDFromContext(c),
+		RequestID: auditRequestID(c),
 		Remark:    remark,
 	}
 	_ = db.Create(&entry).Error
+}
+
+func auditClientIP(c *gin.Context) string {
+	if c == nil {
+		return ""
+	}
+	if xff := c.GetHeader("X-Forwarded-For"); xff != "" {
+		ip := strings.TrimSpace(strings.Split(xff, ",")[0])
+		if ip != "" {
+			return ip
+		}
+	}
+	if xri := strings.TrimSpace(c.GetHeader("X-Real-IP")); xri != "" {
+		return xri
+	}
+	return c.ClientIP()
+}
+
+func auditRequestID(c *gin.Context) string {
+	if c == nil {
+		return ""
+	}
+	if v, ok := c.Get("request_id"); ok {
+		if s, ok := v.(string); ok {
+			return s
+		}
+	}
+	return ""
 }
 
 // LogSystem 写入系统/后台任务日志（无 HTTP 请求上下文）。

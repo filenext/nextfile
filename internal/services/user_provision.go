@@ -78,7 +78,7 @@ func (s *UserProvisionService) ProvisionUser(user models.User) error {
 
 func (s *UserProvisionService) EnsureAllUsers() error {
 	var users []models.User
-	if err := s.DB.Where("role <> ?", "admin").Find(&users).Error; err != nil {
+	if err := s.DB.Where("role NOT IN ?", []string{models.RoleAdmin, models.RoleSuperAdmin}).Find(&users).Error; err != nil {
 		return err
 	}
 	for _, u := range users {

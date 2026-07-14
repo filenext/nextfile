@@ -20,21 +20,23 @@ type StorageHandler struct {
 }
 
 type storageCreateReq struct {
-	Name     string                 `json:"name" binding:"required"`
-	Driver   string                 `json:"driver" binding:"required"`
-	RootPath string                 `json:"root_path"`
-	Config   map[string]interface{} `json:"config"`
-	Enabled  *bool                  `json:"enabled"`
-	Remark   string                 `json:"remark"`
+	Name      string                 `json:"name" binding:"required"`
+	Driver    string                 `json:"driver" binding:"required"`
+	RootPath  string                 `json:"root_path"`
+	Config    map[string]interface{} `json:"config"`
+	Enabled   *bool                  `json:"enabled"`
+	SortOrder *int                   `json:"sort_order"`
+	Remark    string                 `json:"remark"`
 }
 
 type storageUpdateReq struct {
-	Name     *string                `json:"name"`
-	Driver   *string                `json:"driver"`
-	RootPath *string                `json:"root_path"`
-	Config   map[string]interface{} `json:"config"`
-	Enabled  *bool                  `json:"enabled"`
-	Remark   *string                `json:"remark"`
+	Name      *string                `json:"name"`
+	Driver    *string                `json:"driver"`
+	RootPath  *string                `json:"root_path"`
+	Config    map[string]interface{} `json:"config"`
+	Enabled   *bool                  `json:"enabled"`
+	SortOrder *int                   `json:"sort_order"`
+	Remark    *string                `json:"remark"`
 }
 
 func storageOut(s models.Storage, m *storage.Manager, includeConfig bool) gin.H {
@@ -48,6 +50,7 @@ func storageOutForUser(s models.Storage, m *storage.Manager, includeConfig bool,
 		"driver":     s.Driver,
 		"root_path":  s.RootPath,
 		"enabled":    s.IsEnabled(),
+		"sort_order": s.SortOrder,
 		"remark":     s.Remark,
 		"created_at": s.CreatedAt,
 		"updated_at": s.UpdatedAt,
@@ -75,7 +78,7 @@ func (h *StorageHandler) List(c *gin.Context) {
 		}
 		// 非管理员先过滤再分页
 		var all []models.Storage
-		q.Order("id asc").Find(&all)
+		q.Order("sort_order asc, id asc").Find(&all)
 		filtered := make([]models.Storage, 0, len(all))
 		for _, item := range all {
 			if allowSet[item.ID] {
@@ -103,7 +106,7 @@ func (h *StorageHandler) List(c *gin.Context) {
 	}
 	if c.Query("all") == "1" {
 		var items []models.Storage
-		q.Order("id asc").Find(&items)
+		q.Order("sort_order asc, id asc").Find(&items)
 		out := make([]gin.H, 0, len(items))
 		for _, item := range items {
 			out = append(out, storageOut(item, h.Manager, true))
@@ -115,7 +118,7 @@ func (h *StorageHandler) List(c *gin.Context) {
 	var total int64
 	q.Count(&total)
 	var items []models.Storage
-	q.Order("id asc").Offset((page - 1) * pageSize).Limit(pageSize).Find(&items)
+	q.Order("sort_order asc, id asc").Offset((page - 1) * pageSize).Limit(pageSize).Find(&items)
 	out := make([]gin.H, 0, len(items))
 	for _, item := range items {
 		out = append(out, storageOut(item, h.Manager, true))
@@ -146,13 +149,18 @@ func (h *StorageHandler) Create(c *gin.Context) {
 	if req.Enabled != nil && !*req.Enabled {
 		enabled = 0
 	}
+	sortOrder := 0
+	if req.SortOrder != nil {
+		sortOrder = *req.SortOrder
+	}
 	item := models.Storage{
-		Name:     req.Name,
-		Driver:   req.Driver,
-		RootPath: storage.NormalizeVirtual(rootPath),
-		Config:   configJSON,
-		Enabled:  enabled,
-		Remark:   req.Remark,
+		Name:      req.Name,
+		Driver:    req.Driver,
+		RootPath:  storage.NormalizeVirtual(rootPath),
+		Config:    configJSON,
+		Enabled:   enabled,
+		SortOrder: sortOrder,
+		Remark:    req.Remark,
 	}
 	if err := h.DB.Create(&item).Error; err != nil {
 		response.BizFail(c, "创建失败", 500)
@@ -194,6 +202,9 @@ func (h *StorageHandler) Update(c *gin.Context) {
 	}
 	if req.Remark != nil {
 		item.Remark = *req.Remark
+	}
+	if req.SortOrder != nil {
+		item.SortOrder = *req.SortOrder
 	}
 	if req.Enabled != nil {
 		if *req.Enabled {

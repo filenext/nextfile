@@ -2,6 +2,7 @@ package database
 
 import (
 	"encoding/json"
+	"errors"
 	"log"
 	"os"
 	"path/filepath"
@@ -61,6 +62,7 @@ func Open(cfg *config.Config) (*gorm.DB, error) {
 		&models.Plugin{},
 		&models.StorageSync{},
 		&models.UploadSession{},
+		&models.PersonalAccessToken{},
 	); err != nil {
 		return nil, err
 	}
@@ -70,7 +72,19 @@ func Open(cfg *config.Config) (*gorm.DB, error) {
 		}
 		log.Printf("migrated pickup_codes.share_token column")
 	}
+	if err := migrateWebLoginEnabled(db); err != nil {
+		return nil, err
+	}
 	if err := seedAdmin(db, cfg); err != nil {
+		return nil, err
+	}
+	if err := seedSuperAdmin(db, cfg); err != nil {
+		return nil, err
+	}
+	if err := seedGuest(db, cfg); err != nil {
+		return nil, err
+	}
+	if err := backfillNTLMHashes(db, cfg); err != nil {
 		return nil, err
 	}
 	if err := seedStorage(db, cfg); err != nil {
@@ -127,20 +141,161 @@ func seedAdmin(db *gorm.DB, cfg *config.Config) error {
 	if count > 0 {
 		return nil
 	}
-	hash, err := security.HashPassword(cfg.DefaultAdminPassword)
+	hash, ntlm, err := security.HashPasswordPair(cfg.DefaultAdminPassword)
 	if err != nil {
 		return err
 	}
 	admin := models.User{
-		Username:     cfg.DefaultAdminUser,
-		PasswordHash: hash,
-		Role:         "admin",
-		Timezone:     "UTC",
+		Username:        cfg.DefaultAdminUser,
+		PasswordHash:    hash,
+		NTLMHash:        ntlm,
+		Role:            models.RoleAdmin,
+		Timezone:        "UTC",
+		WebLoginEnabled: 1,
 	}
 	if err := db.Create(&admin).Error; err != nil {
 		return err
 	}
 	log.Printf("seed admin user: %s", cfg.DefaultAdminUser)
+	return nil
+}
+
+func seedSuperAdmin(db *gorm.DB, cfg *config.Config) error {
+	username := strings.TrimSpace(cfg.DefaultSuperAdminUser)
+	if username == "" {
+		username = "superadmin"
+	}
+	var existing models.User
+	err := db.Where("username = ?", username).First(&existing).Error
+	if err == nil {
+		if existing.Role != models.RoleSuperAdmin {
+			return db.Model(&existing).Update("role", models.RoleSuperAdmin).Error
+		}
+		return nil
+	}
+	if !errors.Is(err, gorm.ErrRecordNotFound) {
+		return err
+	}
+	pass := strings.TrimSpace(cfg.DefaultSuperAdminPassword)
+	if pass == "" {
+		pass = "superadmin2026"
+	}
+	hash, ntlm, err := security.HashPasswordPair(pass)
+	if err != nil {
+		return err
+	}
+	u := models.User{
+		Username:        username,
+		PasswordHash:    hash,
+		NTLMHash:        ntlm,
+		Role:            models.RoleSuperAdmin,
+		Timezone:        "UTC",
+		WebLoginEnabled: 1,
+	}
+	if err := db.Create(&u).Error; err != nil {
+		return err
+	}
+	log.Printf("seed superadmin user: %s", username)
+	return nil
+}
+
+// migrateWebLoginEnabled 为既有用户补齐 Web 登录开关（列首次出现时全部默认允许）。
+func migrateWebLoginEnabled(db *gorm.DB) error {
+	var flag models.SysConfig
+	err := db.Where("category = ? AND code = ?", "migration", "web_login_enabled_v1").First(&flag).Error
+	if err == nil {
+		return nil
+	}
+	if !errors.Is(err, gorm.ErrRecordNotFound) {
+		return err
+	}
+	if err := db.Model(&models.User{}).Where("username <> ?", "guest").Update("web_login_enabled", 1).Error; err != nil {
+		return err
+	}
+	return db.Create(&models.SysConfig{
+		Category: "migration",
+		Code:     "web_login_enabled_v1",
+		Value:    "1",
+		Status:   "active",
+	}).Error
+}
+
+func seedGuest(db *gorm.DB, cfg *config.Config) error {
+	var existing models.User
+	err := db.Where("username = ?", "guest").First(&existing).Error
+	if err == nil {
+		if existing.WebLoginEnabled != 0 {
+			return db.Model(&existing).Update("web_login_enabled", 0).Error
+		}
+		return nil
+	}
+	if !errors.Is(err, gorm.ErrRecordNotFound) {
+		return err
+	}
+	pass := strings.TrimSpace(os.Getenv("DEFAULT_GUEST_PASSWORD"))
+	if pass == "" {
+		pass = "guest"
+	}
+	hash, ntlm, err := security.HashPasswordPair(pass)
+	if err != nil {
+		return err
+	}
+	guest := models.User{
+		Username:        "guest",
+		PasswordHash:    hash,
+		NTLMHash:        ntlm,
+		Role:            models.RoleUser,
+		Timezone:        "UTC",
+		WebLoginEnabled: 0,
+	}
+	if err := db.Create(&guest).Error; err != nil {
+		return err
+	}
+	log.Printf("seed guest user (web login disabled)")
+	return nil
+}
+
+// backfillNTLMHashes 为缺少 ntlm_hash 的种子账号补齐（仅当当前密码仍是默认值时）。
+func backfillNTLMHashes(db *gorm.DB, cfg *config.Config) error {
+	type pair struct{ user, pass string }
+	list := []pair{
+		{cfg.DefaultAdminUser, cfg.DefaultAdminPassword},
+	}
+	su := strings.TrimSpace(cfg.DefaultSuperAdminUser)
+	if su == "" {
+		su = "superadmin"
+	}
+	sp := strings.TrimSpace(cfg.DefaultSuperAdminPassword)
+	if sp == "" {
+		sp = "superadmin2026"
+	}
+	list = append(list, pair{su, sp})
+	gp := strings.TrimSpace(os.Getenv("DEFAULT_GUEST_PASSWORD"))
+	if gp == "" {
+		gp = "guest"
+	}
+	list = append(list, pair{"guest", gp})
+
+	for _, p := range list {
+		if strings.TrimSpace(p.user) == "" || p.pass == "" {
+			continue
+		}
+		var u models.User
+		if err := db.Where("username = ?", p.user).First(&u).Error; err != nil {
+			continue
+		}
+		if u.NTLMHash != "" {
+			continue
+		}
+		if !security.VerifyPassword(p.pass, u.PasswordHash) {
+			continue
+		}
+		nt := security.NTHash(p.pass)
+		if err := db.Model(&u).Update("ntlm_hash", nt).Error; err != nil {
+			return err
+		}
+		log.Printf("backfilled NTLM hash for user %s", p.user)
+	}
 	return nil
 }
 
@@ -190,7 +345,7 @@ func seedBranding(db *gorm.DB) error {
 		"logo_url":               "",
 		"favicon_url":            "",
 		"logo_text":              "",
-		"login_description":      "安全、简洁的多存储源文件管理，内置 AI 对话与智能体扩展。支持本地存储，可扩展 S3 / FTP / SFTP。",
+		"login_description":      "安全、简洁的多存储源文件管理，内置 AI 对话与智能体扩展。支持本地与多云接入，并可经开放协议对外访问。",
 		"footer_powered_by_name": "NextFile",
 		"footer_icp":             "",
 	}

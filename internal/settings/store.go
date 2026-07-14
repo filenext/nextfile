@@ -63,6 +63,9 @@ func LoadAccess(db *gorm.DB) Access       { return LoadSection(db, "access", Def
 func LoadEmail(db *gorm.DB) Email         { return LoadSection(db, "email", DefaultEmail()) }
 func LoadLDAP(db *gorm.DB) LDAP           { return LoadSection(db, "ldap", DefaultLDAP()) }
 func LoadOnlyOffice(db *gorm.DB) OnlyOffice { return LoadSection(db, "onlyoffice", DefaultOnlyOffice()) }
+func LoadGateway(db *gorm.DB) Gateway {
+	return MergeGatewayDefaults(LoadSection(db, "gateway", DefaultGateway()))
+}
 
 func Seed(db *gorm.DB) error {
 	sections := []struct {
@@ -77,6 +80,7 @@ func Seed(db *gorm.DB) error {
 		{"email", DefaultEmail()},
 		{"ldap", DefaultLDAP()},
 		{"onlyoffice", DefaultOnlyOffice()},
+		{"gateway", DefaultGateway()},
 	}
 	for _, s := range sections {
 		var count int64

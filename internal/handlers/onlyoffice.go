@@ -46,7 +46,7 @@ func (h *OnlyOfficeHandler) EditorConfig(c *gin.Context) {
 		return
 	}
 	user := middleware.CurrentUser(c)
-	if !h.FileH.Perm.Can(user, item.ID, path, services.PermWrite) {
+	if !middleware.CanPath(c, h.FileH.Perm, user, item.ID, path, services.PermWrite) {
 		response.BizFail(c, "无编辑权限", 403)
 		return
 	}
@@ -60,7 +60,7 @@ func (h *OnlyOfficeHandler) EditorConfig(c *gin.Context) {
 		response.BizFail(c, "ONLYOFFICE 未启用", 400)
 		return
 	}
-	localPath, fileItem, err := driver.Open(path)
+	fileItem, err := resolveOfficeFileMeta(driver, path)
 	if err != nil {
 		h.FileH.mapErr(c, err)
 		return
@@ -83,7 +83,6 @@ func (h *OnlyOfficeHandler) EditorConfig(c *gin.Context) {
 	cbq.Set("access", cbToken)
 	callbackURL := fmt.Sprintf("%s/api/files/onlyoffice/callback?%s", baseURL, cbq.Encode())
 	fileKey := services.OnlyOfficeFileKey(item.ID, path, modTime)
-	_ = localPath
 	editorCfg, err := h.OO.BuildEditorConfig(ooCfg, docURL, callbackURL, fileKey, name, user.ID, user.Username)
 	if err != nil {
 		response.BizFail(c, err.Error(), 400)
@@ -162,14 +161,7 @@ func (h *OnlyOfficeHandler) Callback(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"error": 1})
 		return
 	}
-	localPath, fileItem, err := driver.Open(path)
-	if err == nil && localPath != "" {
-		size := int64(0)
-		if fileItem != nil {
-			size = fileItem.Size
-		}
-		_ = h.OO.SaveRevision(item.ID, path, localPath, size, 0, ooCfg.VersionKeep)
-	}
+	saveOfficeRevisionFromDriver(h.OO, driver, item.ID, path, 0, ooCfg.VersionKeep)
 	tmpPath, err := downloadToTemp(fileURL)
 	if err != nil {
 		c.JSON(http.StatusOK, gin.H{"error": 1})
@@ -193,7 +185,7 @@ func (h *OnlyOfficeHandler) Revisions(c *gin.Context) {
 	path := storage.NormalizeVirtual(c.Query("path"))
 	sid, _ := strconv.ParseUint(storageID, 10, 64)
 	user := middleware.CurrentUser(c)
-	if !h.FileH.Perm.Can(user, uint(sid), path, services.PermRead) {
+	if !middleware.CanPath(c, h.FileH.Perm, user, uint(sid), path, services.PermRead) {
 		response.BizFail(c, "无权限", 403)
 		return
 	}
@@ -215,7 +207,7 @@ func (h *OnlyOfficeHandler) DownloadRevision(c *gin.Context) {
 	}
 	sid, _ := strconv.ParseUint(storageID, 10, 64)
 	user := middleware.CurrentUser(c)
-	if !h.FileH.Perm.Can(user, uint(sid), path, services.PermRead) {
+	if !middleware.CanPath(c, h.FileH.Perm, user, uint(sid), path, services.PermRead) {
 		response.BizFail(c, "无权限", 403)
 		return
 	}
@@ -242,7 +234,7 @@ func (h *OnlyOfficeHandler) RestoreRevision(c *gin.Context) {
 	path := storage.NormalizeVirtual(req.Path)
 	sid, _ := strconv.ParseUint(req.StorageID, 10, 64)
 	user := middleware.CurrentUser(c)
-	if !h.FileH.Perm.Can(user, uint(sid), path, services.PermWrite) {
+	if !middleware.CanPath(c, h.FileH.Perm, user, uint(sid), path, services.PermWrite) {
 		response.BizFail(c, "无编辑权限", 403)
 		return
 	}
@@ -257,14 +249,7 @@ func (h *OnlyOfficeHandler) RestoreRevision(c *gin.Context) {
 		return
 	}
 	ooCfg := settings.LoadOnlyOffice(h.FileH.DB)
-	localPath, fileItem, err := driver.Open(path)
-	if err == nil && localPath != "" {
-		size := int64(0)
-		if fileItem != nil {
-			size = fileItem.Size
-		}
-		_ = h.OO.SaveRevision(item.ID, path, localPath, size, user.ID, ooCfg.VersionKeep)
-	}
+	saveOfficeRevisionFromDriver(h.OO, driver, item.ID, path, user.ID, ooCfg.VersionKeep)
 	data, err := h.OO.ReadRevisionBytes(row)
 	if err != nil {
 		response.BizFail(c, "读取版本失败", 500)
@@ -295,7 +280,7 @@ func (h *OnlyOfficeHandler) Presence(c *gin.Context) {
 	path := storage.NormalizeVirtual(req.Path)
 	sid, _ := strconv.ParseUint(req.StorageID, 10, 64)
 	user := middleware.CurrentUser(c)
-	if !h.FileH.Perm.Can(user, uint(sid), path, services.PermRead) {
+	if !middleware.CanPath(c, h.FileH.Perm, user, uint(sid), path, services.PermRead) {
 		response.BizFail(c, "无权限", 403)
 		return
 	}
@@ -321,7 +306,7 @@ func (h *OnlyOfficeHandler) listPresence(c *gin.Context) {
 	sid, _ := strconv.ParseUint(storageID, 10, 64)
 	user := middleware.CurrentUser(c)
 	if path != "/" {
-		if !h.FileH.Perm.Can(user, uint(sid), path, services.PermRead) {
+		if !middleware.CanPath(c, h.FileH.Perm, user, uint(sid), path, services.PermRead) {
 			response.BizFail(c, "无权限", 403)
 			return
 		}
@@ -340,6 +325,69 @@ func (h *OnlyOfficeHandler) listPresence(c *gin.Context) {
 		}
 	}
 	response.OK(c, gin.H{"by_path": services.ListOfficePresenceBatch(uint(sid), paths)}, "")
+}
+
+// resolveOfficeFileMeta resolves file metadata for OnlyOffice without requiring a local path.
+// Local/NFS drivers use Open; remote drivers (baidu_pan etc.) fall back to List(parent).
+func resolveOfficeFileMeta(driver storage.Driver, filePath string) (*storage.FileItem, error) {
+	filePath = storage.NormalizeVirtual(filePath)
+	if _, item, err := driver.Open(filePath); err == nil && item != nil {
+		if item.IsDir {
+			return nil, storage.ErrNotFound
+		}
+		return item, nil
+	}
+	parent := storage.ParentVirtual(filePath)
+	name := storage.BaseName(filePath)
+	items, err := driver.List(parent)
+	if err != nil {
+		return nil, err
+	}
+	for i := range items {
+		it := &items[i]
+		if it.IsDir {
+			continue
+		}
+		if storage.NormalizeVirtual(it.Path) == filePath || it.Name == name {
+			return it, nil
+		}
+	}
+	return nil, storage.ErrNotFound
+}
+
+// saveOfficeRevisionFromDriver backs up the current file before overwrite.
+// Prefer Open (local path); on remote drivers download via ReadFile to a temp file.
+func saveOfficeRevisionFromDriver(oo *services.OnlyOfficeService, driver storage.Driver, storageID uint, filePath string, userID uint, keep int) {
+	localPath, item, err := driver.Open(filePath)
+	if err == nil && localPath != "" {
+		size := int64(0)
+		if item != nil {
+			size = item.Size
+		}
+		_ = oo.SaveRevision(storageID, filePath, localPath, size, userID, keep)
+		return
+	}
+	rc, item, err := driver.ReadFile(filePath)
+	if err != nil {
+		return
+	}
+	defer rc.Close()
+	f, err := os.CreateTemp("", "oo-rev-*")
+	if err != nil {
+		return
+	}
+	tmp := f.Name()
+	n, copyErr := io.Copy(f, rc)
+	closeErr := f.Close()
+	defer os.Remove(tmp)
+	if copyErr != nil || closeErr != nil {
+		return
+	}
+	size := n
+	if item != nil && item.Size > 0 {
+		size = item.Size
+	}
+	_ = oo.SaveRevision(storageID, filePath, tmp, size, userID, keep)
 }
 
 func downloadToTemp(url string) (string, error) {

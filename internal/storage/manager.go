@@ -113,6 +113,10 @@ func (m *Manager) DriverFor(s *models.Storage) (Driver, error) {
 	}
 }
 
+func (m *Manager) LocalBasePath(s *models.Storage) (string, error) {
+	return m.localBasePath(s)
+}
+
 func (m *Manager) localBasePath(s *models.Storage) (string, error) {
 	cfg := parseConfig[LocalConfig](s.Config)
 	base := cfg.BasePath

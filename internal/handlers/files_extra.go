@@ -75,7 +75,7 @@ func (h *FileHandler) DirectLink(c *gin.Context) {
 	user := middleware.CurrentUser(c)
 	sid, _ := strconv.ParseUint(req.StorageID, 10, 64)
 	path := storage.NormalizeVirtual(req.Path)
-	if !h.Perm.Can(user, uint(sid), path, services.PermShare) {
+	if !middleware.CanPath(c, h.Perm, user, uint(sid), path, services.PermShare) {
 		response.BizFail(c, "无权生成直链", 403)
 		return
 	}
@@ -125,7 +125,7 @@ func (h *FileHandler) Preview(c *gin.Context) {
 	if !h.trySignedAccess(c, storageID, filePath) {
 		user := middleware.CurrentUser(c)
 		sid, _ := strconv.ParseUint(storageID, 10, 64)
-		if !h.Perm.Can(user, uint(sid), filePath, services.PermPreview) {
+		if !middleware.CanPath(c, h.Perm, user, uint(sid), filePath, services.PermPreview) {
 			response.BizFail(c, "无权预览", 403)
 			return
 		}
@@ -147,7 +147,7 @@ func (h *FileHandler) PackDownload(c *gin.Context) {
 	user := middleware.CurrentUser(c)
 	sid, _ := strconv.ParseUint(req.StorageID, 10, 64)
 	for _, p := range req.Paths {
-		if !h.Perm.Can(user, uint(sid), storage.NormalizeVirtual(p), services.PermRead) {
+		if !middleware.CanPath(c, h.Perm, user, uint(sid), storage.NormalizeVirtual(p), services.PermRead) {
 			response.BizFail(c, "无权下载部分文件", 403)
 			return
 		}
@@ -228,7 +228,7 @@ func (h *FileHandler) CloudShare(c *gin.Context) {
 	user := middleware.CurrentUser(c)
 	sid, _ := strconv.ParseUint(req.StorageID, 10, 64)
 	filePath := storage.NormalizeVirtual(req.Path)
-	if !h.Perm.Can(user, uint(sid), filePath, services.PermShare) {
+	if !middleware.CanPath(c, h.Perm, user, uint(sid), filePath, services.PermShare) {
 		response.BizFail(c, "无权创建分享", 403)
 		return
 	}
