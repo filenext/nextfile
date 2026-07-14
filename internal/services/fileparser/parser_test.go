@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ai-file/server/internal/services/fileparser"
+	"github.com/filenext/nextfile/internal/services/fileparser"
 )
 
 func TestExtractPlainText(t *testing.T) {

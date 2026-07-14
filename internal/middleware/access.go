@@ -4,8 +4,8 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/ai-file/server/internal/response"
-	"github.com/ai-file/server/internal/settings"
+	"github.com/filenext/nextfile/internal/response"
+	"github.com/filenext/nextfile/internal/settings"
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 )

@@ -12,6 +12,8 @@ uploads/
 
 # 构建产物（仅根目录二进制，勿忽略 cmd/server 源码）
 /server
+.dev-server
+/internal/web/dist/
 *.exe
 *.test
 *.out

@@ -162,13 +162,21 @@ func (d *FTPDriver) SaveFile(dirPath, filename string, data []byte) error {
 }
 
 func (d *FTPDriver) SaveFileAt(virtualPath string, data []byte) error {
+	return d.SaveFileStream(virtualPath, bytes.NewReader(data), int64(len(data)))
+}
+
+func (d *FTPDriver) SaveFileStream(virtualPath string, r io.Reader, size int64) error {
 	remote := d.remotePath(virtualPath)
 	parent := filepath.Dir(strings.ReplaceAll(remote, "\\", "/"))
 	if parent != "" && parent != "." {
 		_ = d.MkdirAll(d.virtualFromRemote(parent))
 	}
+	body := r
+	if size > 0 {
+		body = io.LimitReader(r, size)
+	}
 	return d.withConn(func(conn *ftp.ServerConn) error {
-		return conn.Stor(remote, bytes.NewReader(data))
+		return conn.Stor(remote, body)
 	})
 }
 

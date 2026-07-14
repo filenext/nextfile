@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/ai-file/server/internal/settings"
+	"github.com/filenext/nextfile/internal/settings"
 	ldap "github.com/go-ldap/ldap/v3"
 )
 

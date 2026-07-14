@@ -4,7 +4,7 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/ai-file/server/internal/security"
+	"github.com/filenext/nextfile/internal/security"
 	"github.com/pquerna/otp/totp"
 )
 

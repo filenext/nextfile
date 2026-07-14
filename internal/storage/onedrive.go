@@ -13,7 +13,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ai-file/server/internal/models"
+	"github.com/filenext/nextfile/internal/models"
 	"gorm.io/gorm"
 )
 
@@ -210,6 +210,10 @@ func (d *OneDriveDriver) SaveFile(dirPath, filename string, data []byte) error {
 }
 
 func (d *OneDriveDriver) SaveFileAt(virtualPath string, data []byte) error {
+	return d.SaveFileStream(virtualPath, bytes.NewReader(data), int64(len(data)))
+}
+
+func (d *OneDriveDriver) SaveFileStream(virtualPath string, r io.Reader, size int64) error {
 	remotePath := d.remotePath(virtualPath)
 	parent := path.Dir(remotePath)
 	if parent != "/" && parent != "." {
@@ -217,8 +221,12 @@ func (d *OneDriveDriver) SaveFileAt(virtualPath string, data []byte) error {
 			return err
 		}
 	}
+	body := r
+	if size > 0 {
+		body = io.LimitReader(r, size)
+	}
 	itemPath := oneDriveURL(remotePath, "/content")
-	_, _, err := d.apiRequest(http.MethodPut, itemPath, bytes.NewReader(data), "application/octet-stream")
+	_, _, err := d.apiRequest(http.MethodPut, itemPath, body, "application/octet-stream")
 	return err
 }
 

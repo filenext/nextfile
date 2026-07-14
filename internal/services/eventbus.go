@@ -8,7 +8,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/ai-file/server/internal/models"
+	"github.com/filenext/nextfile/internal/models"
 	"gorm.io/gorm"
 )
 

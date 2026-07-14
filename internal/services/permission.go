@@ -3,8 +3,8 @@ package services
 import (
 	"strings"
 
-	"github.com/ai-file/server/internal/models"
-	"github.com/ai-file/server/internal/storage"
+	"github.com/filenext/nextfile/internal/models"
+	"github.com/filenext/nextfile/internal/storage"
 	"gorm.io/gorm"
 )
 

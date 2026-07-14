@@ -7,8 +7,8 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/ai-file/server/internal/config"
-	"github.com/ai-file/server/internal/models"
+	"github.com/filenext/nextfile/internal/config"
+	"github.com/filenext/nextfile/internal/models"
 	"gorm.io/gorm"
 )
 

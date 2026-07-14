@@ -6,9 +6,9 @@ import (
 	"fmt"
 	"path/filepath"
 
-	"github.com/ai-file/server/internal/config"
-	"github.com/ai-file/server/internal/models"
-	"github.com/ai-file/server/internal/settings"
+	"github.com/filenext/nextfile/internal/config"
+	"github.com/filenext/nextfile/internal/models"
+	"github.com/filenext/nextfile/internal/settings"
 	"gorm.io/gorm"
 )
 

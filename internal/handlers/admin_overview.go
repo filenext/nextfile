@@ -6,10 +6,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ai-file/server/internal/config"
-	"github.com/ai-file/server/internal/models"
-	"github.com/ai-file/server/internal/response"
-	"github.com/ai-file/server/internal/services"
+	"github.com/filenext/nextfile/internal/config"
+	"github.com/filenext/nextfile/internal/models"
+	"github.com/filenext/nextfile/internal/response"
+	"github.com/filenext/nextfile/internal/services"
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 )

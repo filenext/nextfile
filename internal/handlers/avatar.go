@@ -4,11 +4,11 @@ import (
 	"fmt"
 	"strconv"
 
-	"github.com/ai-file/server/internal/avatars"
-	"github.com/ai-file/server/internal/middleware"
-	"github.com/ai-file/server/internal/models"
-	"github.com/ai-file/server/internal/response"
-	"github.com/ai-file/server/internal/services"
+	"github.com/filenext/nextfile/internal/avatars"
+	"github.com/filenext/nextfile/internal/middleware"
+	"github.com/filenext/nextfile/internal/models"
+	"github.com/filenext/nextfile/internal/response"
+	"github.com/filenext/nextfile/internal/services"
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 )

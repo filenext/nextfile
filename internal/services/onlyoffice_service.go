@@ -12,8 +12,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ai-file/server/internal/models"
-	"github.com/ai-file/server/internal/settings"
+	"github.com/filenext/nextfile/internal/models"
+	"github.com/filenext/nextfile/internal/settings"
 	"github.com/golang-jwt/jwt/v5"
 	"gorm.io/gorm"
 )

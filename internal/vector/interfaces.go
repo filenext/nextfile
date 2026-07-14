@@ -3,7 +3,7 @@ package vector
 import (
 	"context"
 
-	"github.com/ai-file/server/internal/models"
+	"github.com/filenext/nextfile/internal/models"
 )
 
 type ChunkHit struct {

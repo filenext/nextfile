@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ai-file/server/internal/storage"
+	"github.com/filenext/nextfile/internal/storage"
 )
 
 func TestShouldSkipAIIndex(t *testing.T) {

@@ -7,12 +7,12 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/ai-file/server/internal/config"
-	"github.com/ai-file/server/internal/models"
-	"github.com/ai-file/server/internal/security"
-	"github.com/ai-file/server/internal/settings"
+	"github.com/filenext/nextfile/internal/config"
+	"github.com/filenext/nextfile/internal/models"
+	"github.com/filenext/nextfile/internal/security"
+	"github.com/filenext/nextfile/internal/settings"
+	"github.com/glebarez/sqlite"
 	"gorm.io/driver/postgres"
-	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
 )
@@ -60,6 +60,7 @@ func Open(cfg *config.Config) (*gorm.DB, error) {
 		&models.PickupCode{},
 		&models.Plugin{},
 		&models.StorageSync{},
+		&models.UploadSession{},
 	); err != nil {
 		return nil, err
 	}

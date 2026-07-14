@@ -4,7 +4,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/ai-file/server/internal/storage"
+	"github.com/filenext/nextfile/internal/storage"
 )
 
 // 系统/资源目录：挂在本地存储根下，不应进入目录 AI 索引与问答上下文。

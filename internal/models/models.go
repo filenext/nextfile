@@ -301,3 +301,23 @@ type StorageSync struct {
 func (StorageSync) TableName() string { return "storage_syncs" }
 
 func (s StorageSync) IsEnabled() bool { return s.Enabled != 0 }
+
+// UploadSession tracks resumable chunked uploads.
+type UploadSession struct {
+	ID          string    `gorm:"size:36;primaryKey" json:"id"`
+	UserID      uint      `gorm:"index;not null" json:"user_id"`
+	StorageID   uint      `gorm:"index;not null" json:"storage_id"`
+	TargetPath  string    `gorm:"size:512;not null" json:"target_path"`
+	FileName    string    `gorm:"size:255;not null" json:"file_name"`
+	FileSize    int64     `gorm:"not null" json:"file_size"`
+	ChunkSize   int64     `gorm:"not null" json:"chunk_size"`
+	TotalChunks int       `gorm:"not null" json:"total_chunks"`
+	Fingerprint string    `gorm:"size:128;index;not null" json:"fingerprint"`
+	Status      string    `gorm:"size:32;not null;default:active" json:"status"` // active|completed|aborted
+	ExpiresAt   time.Time `gorm:"index;not null" json:"expires_at"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
+}
+
+func (UploadSession) TableName() string { return "upload_sessions" }
+

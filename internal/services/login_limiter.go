@@ -4,7 +4,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/ai-file/server/internal/config"
+	"github.com/filenext/nextfile/internal/config"
 )
 
 type LoginLimiter struct {

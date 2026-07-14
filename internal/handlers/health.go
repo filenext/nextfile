@@ -4,9 +4,9 @@ import (
 	"context"
 	"time"
 
-	"github.com/ai-file/server/internal/config"
-	"github.com/ai-file/server/internal/response"
-	"github.com/ai-file/server/internal/vector"
+	"github.com/filenext/nextfile/internal/config"
+	"github.com/filenext/nextfile/internal/response"
+	"github.com/filenext/nextfile/internal/vector"
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 )

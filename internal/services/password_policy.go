@@ -5,7 +5,7 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/ai-file/server/internal/settings"
+	"github.com/filenext/nextfile/internal/settings"
 )
 
 func ValidatePassword(pwd string, sec settings.Security) error {

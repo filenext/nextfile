@@ -4,7 +4,7 @@ import (
 	"strings"
 	"strconv"
 
-	"github.com/ai-file/server/internal/models"
+	"github.com/filenext/nextfile/internal/models"
 )
 
 const maxChunkPromptRunes = 12000

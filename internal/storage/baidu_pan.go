@@ -20,7 +20,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ai-file/server/internal/models"
+	"github.com/filenext/nextfile/internal/models"
 	"gorm.io/gorm"
 )
 
@@ -769,6 +769,14 @@ func (d *BaiduPanDriver) SaveFile(dirPath, filename string, data []byte) error {
 }
 
 func (d *BaiduPanDriver) SaveFileAt(virtualPath string, data []byte) error {
+	return d.SaveFileStream(virtualPath, bytes.NewReader(data), int64(len(data)))
+}
+
+func (d *BaiduPanDriver) SaveFileStream(virtualPath string, r io.Reader, size int64) error {
+	data, err := ReadAllSized(r, size)
+	if err != nil {
+		return err
+	}
 	return d.uploadAt(d.remotePath(virtualPath), data)
 }
 

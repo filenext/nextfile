@@ -7,25 +7,30 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ai-file/server/internal/avatars"
-	"github.com/ai-file/server/internal/config"
-	"github.com/ai-file/server/internal/database"
-	"github.com/ai-file/server/internal/handlers"
-	"github.com/ai-file/server/internal/middleware"
-	"github.com/ai-file/server/internal/services"
-	"github.com/ai-file/server/internal/storage"
-	"github.com/ai-file/server/internal/vector"
+	"github.com/filenext/nextfile/internal/avatars"
+	"github.com/filenext/nextfile/internal/bootstrap"
+	"github.com/filenext/nextfile/internal/config"
+	"github.com/filenext/nextfile/internal/database"
+	"github.com/filenext/nextfile/internal/handlers"
+	"github.com/filenext/nextfile/internal/middleware"
+	"github.com/filenext/nextfile/internal/services"
+	"github.com/filenext/nextfile/internal/storage"
+	"github.com/filenext/nextfile/internal/vector"
+	"github.com/filenext/nextfile/internal/web"
 	"github.com/gin-gonic/gin"
 )
 
-func staticWebDir() string {
-	if v := os.Getenv("STATIC_WEB_DIR"); v != "" {
-		return v
+var version = "dev"
+
+func browserURL(host, port string) string {
+	if host == "" || host == "0.0.0.0" {
+		host = "127.0.0.1"
 	}
-	return "../frontend/dist"
+	return "http://" + host + ":" + port
 }
 
 func main() {
+	bootstrap.Init()
 	cfg := config.Load()
 	db, err := database.Open(cfg)
 	if err != nil {
@@ -67,7 +72,11 @@ func main() {
 	events := services.NewEventBus(db)
 	events.SetDocumentService(docSvc)
 	events.SetAIDirectoryService(aiDirSvc)
-	fileH := &handlers.FileHandler{DB: db, Manager: storageMgr, Perm: permSvc, Events: events, Cfg: cfg}
+	fileH := &handlers.FileHandler{
+		DB: db, Manager: storageMgr, Perm: permSvc, Events: events, Cfg: cfg,
+		UploadSessions: &services.UploadSessionService{DB: db, Cfg: cfg},
+	}
+	services.StartUploadSessionCleaner(fileH.UploadSessions)
 	ooH := &handlers.OnlyOfficeHandler{FileH: fileH, OO: ooSvc, Cfg: cfg}
 	storageH := &handlers.StorageHandler{DB: db, Manager: storageMgr, Perm: permSvc}
 	storageCloudH := &handlers.StorageCloudOAuthHandler{DB: db, Cfg: cfg, CloudOAuth: cloudOAuthSvc}
@@ -196,6 +205,11 @@ func main() {
 		files.GET("", fileH.List)
 		files.GET("/info", fileH.Info)
 		files.POST("/upload", fileH.Upload)
+		files.POST("/upload/init", fileH.UploadInit)
+		files.GET("/upload/:id", fileH.UploadStatus)
+		files.PUT("/upload/:id/chunks/:index", fileH.UploadChunk)
+		files.POST("/upload/:id/complete", fileH.UploadComplete)
+		files.DELETE("/upload/:id", fileH.UploadAbort)
 		files.GET("/download", fileH.Download)
 		files.DELETE("", fileH.Delete)
 		files.POST("/mkdir", fileH.Mkdir)
@@ -286,19 +300,30 @@ func main() {
 		departments.DELETE("/:id", middleware.RequireAdmin(), deptH.Delete)
 	}
 
-	webDir := staticWebDir()
+	rootFS := web.RootFS()
 	r.Static("/avatars", cfg.AvatarsRoot)
-	r.Static("/assets", webDir+"/assets")
+	r.StaticFS("/assets", web.Assets())
+	serveIndex := func(c *gin.Context) {
+		http.ServeFileFS(c.Writer, c.Request, rootFS, "index.html")
+	}
+	r.GET("/", serveIndex)
 	r.NoRoute(func(c *gin.Context) {
 		if strings.HasPrefix(c.Request.URL.Path, "/api/") {
 			c.Status(http.StatusNotFound)
 			return
 		}
-		c.File(webDir + "/index.html")
+		serveIndex(c)
 	})
 
 	addr := cfg.Host + ":" + cfg.Port
-	log.Printf("ai_file base API listening on %s", addr)
+	log.Printf("NextFile %s listening on %s", version, addr)
+	if web.Embedded() || os.Getenv("NEXTFILE_OPEN_BROWSER") == "1" {
+		url := browserURL(cfg.Host, cfg.Port)
+		go func() {
+			time.Sleep(400 * time.Millisecond)
+			bootstrap.OpenBrowser(url)
+		}()
+	}
 	if err := r.Run(addr); err != nil {
 		log.Fatal(err)
 	}

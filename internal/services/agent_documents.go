@@ -11,10 +11,10 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/ai-file/server/internal/models"
-	"github.com/ai-file/server/internal/services/fileparser"
-	"github.com/ai-file/server/internal/storage"
-	"github.com/ai-file/server/internal/vector"
+	"github.com/filenext/nextfile/internal/models"
+	"github.com/filenext/nextfile/internal/services/fileparser"
+	"github.com/filenext/nextfile/internal/storage"
+	"github.com/filenext/nextfile/internal/vector"
 	"gorm.io/gorm"
 )
 

@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ai-file/server/internal/models"
+	"github.com/filenext/nextfile/internal/models"
 	"gorm.io/gorm"
 )
 
@@ -263,6 +263,14 @@ func (d *GoogleDriveDriver) SaveFile(dirPath, filename string, data []byte) erro
 }
 
 func (d *GoogleDriveDriver) SaveFileAt(virtualPath string, data []byte) error {
+	return d.SaveFileStream(virtualPath, bytes.NewReader(data), int64(len(data)))
+}
+
+func (d *GoogleDriveDriver) SaveFileStream(virtualPath string, r io.Reader, size int64) error {
+	data, err := ReadAllSized(r, size)
+	if err != nil {
+		return err
+	}
 	remotePath := d.remotePath(virtualPath)
 	parentRemote := ParentVirtual(d.virtualPath(remotePath))
 	if err := d.MkdirAll(parentRemote); err != nil && err != ErrExists {

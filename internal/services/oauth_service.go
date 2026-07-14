@@ -12,9 +12,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ai-file/server/internal/models"
-	"github.com/ai-file/server/internal/security"
-	"github.com/ai-file/server/internal/settings"
+	"github.com/filenext/nextfile/internal/models"
+	"github.com/filenext/nextfile/internal/security"
+	"github.com/filenext/nextfile/internal/settings"
 	"golang.org/x/oauth2"
 	"golang.org/x/oauth2/google"
 	"gorm.io/gorm"

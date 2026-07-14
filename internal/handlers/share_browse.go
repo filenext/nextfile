@@ -7,10 +7,10 @@ import (
 	"path"
 	"strings"
 
-	"github.com/ai-file/server/internal/models"
-	"github.com/ai-file/server/internal/response"
-	"github.com/ai-file/server/internal/security"
-	"github.com/ai-file/server/internal/storage"
+	"github.com/filenext/nextfile/internal/models"
+	"github.com/filenext/nextfile/internal/response"
+	"github.com/filenext/nextfile/internal/security"
+	"github.com/filenext/nextfile/internal/storage"
 	"github.com/gin-gonic/gin"
 )
 

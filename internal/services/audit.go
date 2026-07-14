@@ -1,8 +1,8 @@
 package services
 
 import (
-	"github.com/ai-file/server/internal/middleware"
-	"github.com/ai-file/server/internal/models"
+	"github.com/filenext/nextfile/internal/middleware"
+	"github.com/filenext/nextfile/internal/models"
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 )

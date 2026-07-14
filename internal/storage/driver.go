@@ -20,6 +20,7 @@ type Driver interface {
 	MkdirAll(dirPath string) error
 	SaveFile(dirPath, filename string, data []byte) error
 	SaveFileAt(virtualPath string, data []byte) error
+	SaveFileStream(virtualPath string, r io.Reader, size int64) error
 	Delete(paths []string) error
 	Rename(oldPath, newPath string) error
 	Copy(srcPath, destDir string) error

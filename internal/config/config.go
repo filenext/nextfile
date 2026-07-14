@@ -22,6 +22,8 @@ type Config struct {
 	LoginLockSeconds     int
 	StorageLocalRoot     string
 	AvatarsRoot          string
+	UploadTempRoot       string
+	UploadSessionTTLHours int
 
 	// Vector / RAG
 	EmbeddingBaseURL string
@@ -51,8 +53,10 @@ func Load() *Config {
 		LoginMaxAttempts:     getEnvInt("LOGIN_MAX_ATTEMPTS", 8),
 		LoginWindowSeconds:   getEnvInt("LOGIN_WINDOW_SECONDS", 300),
 		LoginLockSeconds:     getEnvInt("LOGIN_LOCK_SECONDS", 600),
-		StorageLocalRoot:     getEnv("STORAGE_LOCAL_ROOT", "./data"),
-		AvatarsRoot:          getEnv("AVATARS_ROOT", "./data/avatars"),
+		StorageLocalRoot:      getEnv("STORAGE_LOCAL_ROOT", "./data"),
+		AvatarsRoot:           getEnv("AVATARS_ROOT", "./data/avatars"),
+		UploadTempRoot:        getEnv("UPLOAD_TEMP_ROOT", "./data/uploads"),
+		UploadSessionTTLHours: getEnvInt("UPLOAD_SESSION_TTL_HOURS", 48),
 
 		EmbeddingBaseURL: strings.TrimRight(getEnv("EMBEDDING_BASE_URL", ""), "/"),
 		EmbeddingAPIKey:  getEnv("EMBEDDING_API_KEY", ""),

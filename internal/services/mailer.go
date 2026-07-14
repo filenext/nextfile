@@ -8,7 +8,7 @@ import (
 	"strings"
 	"text/template"
 
-	"github.com/ai-file/server/internal/settings"
+	"github.com/filenext/nextfile/internal/settings"
 )
 
 type Mailer struct{}

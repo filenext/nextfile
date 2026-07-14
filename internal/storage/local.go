@@ -1,6 +1,8 @@
 package storage
 
 import (
+	"bytes"
+	"fmt"
 	"io"
 	"io/fs"
 	"mime"
@@ -167,6 +169,10 @@ func (d *LocalDriver) SaveFile(dirPath, filename string, data []byte) error {
 }
 
 func (d *LocalDriver) SaveFileAt(virtualPath string, data []byte) error {
+	return d.SaveFileStream(virtualPath, bytes.NewReader(data), int64(len(data)))
+}
+
+func (d *LocalDriver) SaveFileStream(virtualPath string, r io.Reader, size int64) error {
 	virtualPath = NormalizeVirtual(virtualPath)
 	parent := ParentVirtual(virtualPath)
 	filename := BaseName(virtualPath)
@@ -184,7 +190,31 @@ func (d *LocalDriver) SaveFileAt(virtualPath string, data []byte) error {
 		return err
 	}
 	target := filepath.Join(dirAbs, filename)
-	return os.WriteFile(target, data, 0o644)
+	tmp := target + ".uploading"
+	f, err := os.OpenFile(tmp, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
+	if err != nil {
+		return err
+	}
+	var written int64
+	if size > 0 {
+		written, err = io.Copy(f, io.LimitReader(r, size))
+	} else {
+		written, err = io.Copy(f, r)
+	}
+	closeErr := f.Close()
+	if err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	if closeErr != nil {
+		_ = os.Remove(tmp)
+		return closeErr
+	}
+	if size > 0 && written != size {
+		_ = os.Remove(tmp)
+		return fmt.Errorf("incomplete write: got %d want %d", written, size)
+	}
+	return os.Rename(tmp, target)
 }
 
 func (d *LocalDriver) Delete(paths []string) error {

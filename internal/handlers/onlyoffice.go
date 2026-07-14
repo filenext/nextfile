@@ -11,13 +11,13 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ai-file/server/internal/config"
-	"github.com/ai-file/server/internal/middleware"
-	"github.com/ai-file/server/internal/response"
-	"github.com/ai-file/server/internal/security"
-	"github.com/ai-file/server/internal/services"
-	"github.com/ai-file/server/internal/settings"
-	"github.com/ai-file/server/internal/storage"
+	"github.com/filenext/nextfile/internal/config"
+	"github.com/filenext/nextfile/internal/middleware"
+	"github.com/filenext/nextfile/internal/response"
+	"github.com/filenext/nextfile/internal/security"
+	"github.com/filenext/nextfile/internal/services"
+	"github.com/filenext/nextfile/internal/settings"
+	"github.com/filenext/nextfile/internal/storage"
 	"github.com/gin-gonic/gin"
 )
 

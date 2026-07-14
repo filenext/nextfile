@@ -103,6 +103,14 @@ func (d *WebDAVDriver) SaveFile(dirPath, filename string, data []byte) error {
 }
 
 func (d *WebDAVDriver) SaveFileAt(virtualPath string, data []byte) error {
+	return d.SaveFileStream(virtualPath, bytes.NewReader(data), int64(len(data)))
+}
+
+func (d *WebDAVDriver) SaveFileStream(virtualPath string, r io.Reader, size int64) error {
+	data, err := ReadAllSized(r, size)
+	if err != nil {
+		return err
+	}
 	remote := d.remotePath(virtualPath)
 	parent := filepath.Dir(strings.ReplaceAll(remote, "\\", "/"))
 	if parent != "" && parent != "." {

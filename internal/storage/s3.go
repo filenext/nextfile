@@ -251,9 +251,13 @@ func (d *S3Driver) SaveFile(dirPath, filename string, data []byte) error {
 }
 
 func (d *S3Driver) SaveFileAt(virtualPath string, data []byte) error {
+	return d.SaveFileStream(virtualPath, bytes.NewReader(data), int64(len(data)))
+}
+
+func (d *S3Driver) SaveFileStream(virtualPath string, r io.Reader, size int64) error {
 	key := d.objectKey(virtualPath)
 	ctx := context.Background()
-	_, err := d.client.PutObject(ctx, d.bucket, key, bytes.NewReader(data), int64(len(data)), minio.PutObjectOptions{
+	_, err := d.client.PutObject(ctx, d.bucket, key, r, size, minio.PutObjectOptions{
 		ContentType: mime.TypeByExtension(filepath.Ext(BaseName(virtualPath))),
 	})
 	return err

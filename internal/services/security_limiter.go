@@ -4,7 +4,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/ai-file/server/internal/settings"
+	"github.com/filenext/nextfile/internal/settings"
 	"gorm.io/gorm"
 )
 

@@ -178,6 +178,10 @@ func (d *NFSDriver) SaveFileAt(virtualPath string, data []byte) error {
 	return d.local.SaveFileAt(virtualPath, data)
 }
 
+func (d *NFSDriver) SaveFileStream(virtualPath string, r io.Reader, size int64) error {
+	return d.local.SaveFileStream(virtualPath, r, size)
+}
+
 func (d *NFSDriver) Delete(paths []string) error {
 	return d.local.Delete(paths)
 }

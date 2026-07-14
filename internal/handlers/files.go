@@ -6,22 +6,23 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/ai-file/server/internal/config"
-	"github.com/ai-file/server/internal/middleware"
-	"github.com/ai-file/server/internal/models"
-	"github.com/ai-file/server/internal/response"
-	"github.com/ai-file/server/internal/services"
-	"github.com/ai-file/server/internal/storage"
+	"github.com/filenext/nextfile/internal/config"
+	"github.com/filenext/nextfile/internal/middleware"
+	"github.com/filenext/nextfile/internal/models"
+	"github.com/filenext/nextfile/internal/response"
+	"github.com/filenext/nextfile/internal/services"
+	"github.com/filenext/nextfile/internal/storage"
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 )
 
 type FileHandler struct {
-	DB      *gorm.DB
-	Manager *storage.Manager
-	Perm    *services.PermissionService
-	Events  *services.EventBus
-	Cfg     *config.Config
+	DB             *gorm.DB
+	Manager        *storage.Manager
+	Perm           *services.PermissionService
+	Events         *services.EventBus
+	Cfg            *config.Config
+	UploadSessions *services.UploadSessionService
 }
 
 type fileDeleteReq struct {

@@ -3,7 +3,7 @@ package services
 import (
 	"testing"
 
-	"github.com/ai-file/server/internal/models"
+	"github.com/filenext/nextfile/internal/models"
 )
 
 func TestRestrictiveZoneBlocksOthers(t *testing.T) {
